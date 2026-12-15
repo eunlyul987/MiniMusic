@@ -1,0 +1,1063 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MiniMusic — Minimal YouTube Visualizer</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Pretendard -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" />
+  <!-- Font Awesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+
+  <style>
+    :root {
+      --primary: #00f5d4;
+      --secondary: #9b5de5;
+      --accent: #f15bb5;
+      --bg-dark: #07080c;
+    }
+
+    body {
+      font-family: 'Pretendard', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg-dark);
+      color: #f8fafc;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    /* Minimal Scrollbar for Search Dropdown */
+    ::-webkit-scrollbar {
+      width: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.14);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.28);
+    }
+
+    /* Ultra-Clean Glassmorphism */
+    .glass-pill {
+      background: rgba(16, 19, 29, 0.62);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    }
+
+    .glass-dropdown {
+      background: rgba(13, 16, 25, 0.88);
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+
+    /* Auto-Hide UI Transition */
+    .chrome-ui {
+      transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1), transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body.ui-idle .chrome-top {
+      opacity: 0;
+      transform: translateY(-14px);
+      pointer-events: none;
+    }
+    body.ui-idle .chrome-bottom {
+      opacity: 0;
+      transform: translateY(14px);
+      pointer-events: none;
+    }
+    body.ui-idle {
+      cursor: none;
+    }
+
+    /* Slim Range Slider */
+    input[type="range"].slim-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"].slim-slider::-webkit-slider-runnable-track {
+      height: 3px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+    }
+    input[type="range"].slim-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 11px;
+      width: 11px;
+      border-radius: 50%;
+      background: #ffffff;
+      margin-top: -4px;
+      box-shadow: 0 0 10px var(--primary);
+      opacity: 0;
+      transition: opacity 0.2s ease, transform 0.15s ease;
+    }
+    .slider-group:hover input[type="range"].slim-slider::-webkit-slider-thumb,
+    input[type="range"].slim-slider:focus::-webkit-slider-thumb {
+      opacity: 1;
+    }
+    input[type="range"].slim-slider:hover::-webkit-slider-thumb {
+      transform: scale(1.25);
+    }
+
+    /* Subtle Disc Spin */
+    @keyframes spinSlow {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .disc-spin {
+      animation: spinSlow 22s linear infinite;
+    }
+    .disc-paused {
+      animation-play-state: paused;
+    }
+
+    /* Playing Mini Equalizer */
+    @keyframes eqPulse {
+      0%, 100% { height: 25%; }
+      50% { height: 95%; }
+    }
+    .eq-bar {
+      animation: eqPulse 0.6s ease-in-out infinite;
+    }
+    .eq-bar:nth-child(2) { animation-delay: 0.16s; animation-duration: 0.48s; }
+    .eq-bar:nth-child(3) { animation-delay: 0.32s; animation-duration: 0.68s; }
+
+    /* Toast Fade */
+    @keyframes toastIn {
+      0% { opacity: 0; transform: translate(-50%, 10px); }
+      100% { opacity: 1; transform: translate(-50%, 0); }
+    }
+    .toast-anim {
+      animation: toastIn 0.25s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="w-screen h-screen relative overflow-hidden selection:bg-teal-400 selection:text-slate-950">
+
+  <!-- Full-Viewport Beat-Synchronized Visualizer Canvas -->
+  <canvas id="visualizerCanvas" class="fixed inset-0 w-full h-full block z-0"></canvas>
+
+  <!-- Hidden YouTube IFrame Audio Engine (Zero Visual Clutter) -->
+  <div class="fixed -left-[9999px] -top-[9999px] w-64 h-36 opacity-0 pointer-events-none" aria-hidden="true">
+    <div id="ytPlayerFrame"></div>
+  </div>
+
+  <!-- Minimal Toast Container -->
+  <div id="toastContainer" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 pointer-events-none flex flex-col items-center gap-2"></div>
+
+  <!-- TOP LAYER: Single Floating Pill Search Bar & Contextual Dropdown -->
+  <header id="topChrome" class="chrome-ui chrome-top fixed top-0 left-0 right-0 z-30 flex flex-col items-center px-4 pt-5 sm:pt-7">
+    <div id="searchContainer" class="w-full max-w-lg relative">
+      <!-- Pill Search Input -->
+      <form id="searchForm" class="glass-pill rounded-full flex items-center px-4 py-2.5 sm:py-3 transition-all focus-within:border-white/25 focus-within:bg-slate-950/80">
+        <i id="searchLeadingIcon" class="fa-solid fa-magnifying-glass text-slate-400 text-xs sm:text-sm mr-3 transition-colors"></i>
+        <input
+          id="searchInput"
+          type="text"
+          placeholder="곡 제목, 아티스트 또는 유튜브 링크 붙여넣기..."
+          class="w-full bg-transparent text-xs sm:text-sm text-white placeholder-slate-400 outline-none"
+          autocomplete="off"
+        />
+        <span
+          id="linkDetectedBadge"
+          class="hidden shrink-0 text-[10px] font-medium px-2 py-0.5 rounded-full bg-teal-400/15 text-teal-300 border border-teal-400/30 mr-1.5"
+        >
+          링크 인식됨
+        </span>
+        <button
+          type="button"
+          id="clearSearchBtn"
+          class="hidden text-slate-400 hover:text-white text-xs px-1.5 transition"
+          title="지우기"
+        >
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+        <div id="searchSpinner" class="hidden w-3.5 h-3.5 border-2 border-teal-400 border-t-transparent rounded-full animate-spin ml-2 shrink-0"></div>
+      </form>
+
+      <!-- Contextual Search Results Dropdown (Shown ONLY on focus/search/recommend) -->
+      <div
+        id="searchDropdown"
+        class="hidden glass-dropdown rounded-3xl mt-2.5 p-2 max-h-[62vh] overflow-y-auto origin-top transition-all"
+      >
+        <!-- Direct Link Preview Card (Shown when a YouTube URL/ID is detected) -->
+        <div id="linkActionContainer" class="hidden mb-1.5"></div>
+
+        <div class="flex items-center justify-between px-3 py-1.5 text-[11px] text-slate-400">
+          <span id="dropdownHeaderLabel">추천 트랙</span>
+          <span id="dropdownCountLabel" class="font-mono opacity-75"></span>
+        </div>
+        <div id="searchResultList" class="space-y-1 mt-1">
+          <!-- Results injected dynamically -->
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- CENTER STAGE: Minimal Disc + Track Title & Artist + Idle Recommend Button -->
+  <main class="relative z-10 w-full h-full flex flex-col items-center justify-center pointer-events-none px-6">
+    <!-- Center Beat-Reactive Disc -->
+    <div id="centerBeatHub" class="relative flex items-center justify-center mb-7 transition-transform duration-75">
+      <div id="albumDisc" class="w-36 h-36 sm:w-44 sm:h-44 rounded-full p-1.5 bg-white/5 border border-white/15 shadow-2xl disc-spin disc-paused relative flex items-center justify-center">
+        <img
+          id="centerAlbumArt"
+          src=""
+          onerror="this.src='https://placehold.co/300x300/0b0f19/00f5d4?text=MiniMusic'"
+          alt="Cover"
+          class="hidden w-full h-full rounded-full object-cover opacity-90"
+        />
+        <!-- Idle Disc Placeholder Graphic -->
+        <div id="idleDiscPlaceholder" class="w-full h-full rounded-full bg-gradient-to-tr from-slate-950 via-slate-900 to-slate-800 flex items-center justify-center">
+          <i class="fa-solid fa-wave-square text-teal-400/50 text-2xl sm:text-3xl"></i>
+        </div>
+        <!-- Center Spindle -->
+        <div class="absolute inset-0 m-auto w-4 h-4 rounded-full bg-[#07080c] border border-white/25"></div>
+      </div>
+    </div>
+
+    <!-- Minimal Track Typography -->
+    <div class="text-center max-w-md sm:max-w-xl">
+      <h1 id="trackTitle" class="text-lg sm:text-2xl font-semibold tracking-tight text-white/95 truncate drop-shadow-md">
+        선택된 곡이 없습니다
+      </h1>
+      <p id="trackArtist" class="text-xs sm:text-sm text-slate-400 mt-1.5 truncate font-normal">
+        곡 이름을 검색하거나 추천 트랙을 선택해 보세요
+      </p>
+    </div>
+
+    <!-- Recommend Button (Shown ONLY when no track is selected) -->
+    <div id="recommendActionWrap" class="mt-6 pointer-events-auto transition-all duration-300">
+      <button
+        id="recommendTracksBtn"
+        type="button"
+        class="glass-pill hover:bg-white/15 active:scale-95 text-xs sm:text-sm font-medium text-teal-300 border border-teal-400/30 px-5 py-2.5 rounded-full flex items-center gap-2 shadow-lg transition-all"
+      >
+        <i class="fa-solid fa-sparkles"></i>
+        <span>곡 추천</span>
+      </button>
+    </div>
+  </main>
+
+  <!-- BOTTOM LAYER: Slim Floating Control Pill (Shown ONLY after a track is selected) -->
+  <footer id="bottomChrome" class="hidden chrome-ui chrome-bottom fixed bottom-0 left-0 right-0 z-30 flex justify-center px-4 pb-5 sm:pb-7">
+    <div class="glass-pill rounded-full px-5 py-2.5 sm:px-6 sm:py-3 w-full max-w-xl flex flex-col gap-2">
+      <!-- Slim Seek Bar Row -->
+      <div class="slider-group flex items-center gap-3">
+        <span id="currentTimeLabel" class="text-[10px] font-mono text-slate-400 w-8 text-right">0:00</span>
+        <div class="relative flex-1 flex items-center">
+          <input
+            id="progressSlider"
+            type="range"
+            min="0"
+            max="100"
+            value="0"
+            step="0.1"
+            class="slim-slider w-full z-10"
+            aria-label="재생 위치"
+          />
+          <div
+            id="progressFill"
+            class="pointer-events-none absolute left-0 top-1/2 -translate-y-1/2 h-[3px] rounded-full bg-gradient-to-r from-teal-400 via-purple-400 to-pink-400 w-0"
+          ></div>
+        </div>
+        <span id="durationLabel" class="text-[10px] font-mono text-slate-400 w-8">0:00</span>
+      </div>
+
+      <!-- Minimal Transport & Utility Controls -->
+      <div class="flex items-center justify-between">
+        <!-- Left: Single Subtle Theme Cycle Icon -->
+        <button
+          id="themeCycleBtn"
+          type="button"
+          class="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 transition text-xs"
+          title="비주얼라이저 컬러 테마 전환"
+        >
+          <i class="fa-solid fa-wand-magic-sparkles"></i>
+        </button>
+
+        <!-- Center: Prev / Play-Pause / Next -->
+        <div class="flex items-center gap-5 sm:gap-7">
+          <button
+            id="prevBtn"
+            type="button"
+            class="text-slate-300 hover:text-white transition text-sm sm:text-base active:scale-90 p-1.5"
+            title="이전 곡"
+          >
+            <i class="fa-solid fa-backward-step"></i>
+          </button>
+
+          <button
+            id="playPauseBtn"
+            type="button"
+            class="w-10 h-10 rounded-full bg-white text-slate-950 hover:scale-105 active:scale-95 transition flex items-center justify-center shadow-lg shadow-white/15"
+            title="재생 / 일시정지"
+          >
+            <i id="playPauseIcon" class="fa-solid fa-play text-sm ml-0.5"></i>
+          </button>
+
+          <button
+            id="nextBtn"
+            type="button"
+            class="text-slate-300 hover:text-white transition text-sm sm:text-base active:scale-90 p-1.5"
+            title="다음 곡"
+          >
+            <i class="fa-solid fa-forward-step"></i>
+          </button>
+        </div>
+
+        <!-- Right: Volume Icon + Hover Expandable Slider -->
+        <div class="group relative flex items-center justify-end">
+          <div class="hidden sm:flex items-center overflow-hidden w-0 group-hover:w-20 transition-all duration-300 mr-1 slider-group">
+            <input
+              id="volumeSlider"
+              type="range"
+              min="0"
+              max="100"
+              value="80"
+              class="slim-slider w-20"
+              aria-label="볼륨"
+            />
+          </div>
+          <button
+            id="muteBtn"
+            type="button"
+            class="w-8 h-8 rounded-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 transition text-xs"
+            title="음소거 / 볼륨"
+          >
+            <i id="volumeIcon" class="fa-solid fa-volume-high"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- YouTube IFrame API -->
+  <script src="https://www.youtube.com/iframe_api"></script>
+
+  <script>
+    /**
+     * ============================================================================
+     * MiniMusic — Minimal Zen YouTube Beat-Sync Player
+     * - No auto-play on startup; displays a "곡 추천" button until a track is chosen
+     * - Verified embed-friendly YouTube audio tracks + smart embed error recovery
+     * - Direct YouTube link, playlist, and keyword search recognition
+     * ============================================================================
+     */
+// ... existing code ... -->
+    ["mousemove", "mousedown", "touchstart", "keydown"].forEach(evt => {
+      window.addEventListener(evt, wakeChrome, { passive: true });
+    });
+
+    // --- 7. Search Dropdown & Direct Link Recognition ---
+    function openDropdown() {
+      state.dropdownOpen = true;
+      els.searchDropdown.classList.remove("hidden");
+      wakeChrome();
+      updateIdleAndRecommendUI();
+    }
+
+    function closeDropdown() {
+      state.dropdownOpen = false;
+      els.searchDropdown.classList.add("hidden");
+      resetIdleTimer();
+      updateIdleAndRecommendUI();
+    }
+
+    function setDropdownHeader(label, countText = "") {
+      els.dropdownHeaderLabel.textContent = label;
+      els.dropdownCountLabel.textContent = countText;
+    }
+
+    function renderSearchResults(list) {
+      state.searchResults = list;
+      els.searchResultList.innerHTML = "";
+
+      if (!list || list.length === 0) {
+        els.searchResultList.innerHTML = `
+          <div class="py-8 text-center text-xs text-slate-400">
+            일치하는 트랙이 없습니다
+          </div>
+        `;
+        return;
+      }
+
+      list.forEach((track) => {
+        const isCurrent = state.currentTrack && state.currentTrack.id === track.id;
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = `w-full flex items-center gap-3 p-2 rounded-2xl text-left transition ${
+          isCurrent ? "bg-teal-400/15 border border-teal-400/30" : "hover:bg-white/10 border border-transparent"
+        }`;
+
+        row.innerHTML = `
+          <div class="relative w-10 h-10 rounded-xl overflow-hidden shrink-0 bg-slate-900">
+            <img src="${getThumb(track.id)}" onerror="this.src='https://placehold.co/120x120/0b0f19/00f5d4?text=MiniMusic'" alt="" class="w-full h-full object-cover" />
+            ${
+              isCurrent && state.isPlaying
+                ? `<div class="absolute inset-0 bg-black/55 flex items-end justify-center gap-0.5 p-2.5">
+                     <span class="eq-bar w-0.5 bg-teal-300 rounded-full"></span>
+                     <span class="eq-bar w-0.5 bg-teal-300 rounded-full"></span>
+                     <span class="eq-bar w-0.5 bg-teal-300 rounded-full"></span>
+                   </div>`
+                : ""
+            }
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="text-xs sm:text-sm font-medium text-white/95 truncate">${escapeHtml(track.title)}</div>
+            <div class="text-[11px] text-slate-400 truncate mt-0.5">${escapeHtml(track.artist)}</div>
+          </div>
+          <span class="text-[10px] font-mono text-slate-400/80 px-2 py-0.5 rounded-full bg-white/5 shrink-0">
+            ${track.bpm || 100} BPM
+          </span>
+        `;
+
+        row.addEventListener("click", () => {
+          selectAndPlayTrack(track, list);
+          closeDropdown();
+        });
+
+        els.searchResultList.appendChild(row);
+      });
+    }
+
+    function recommendRandomTracks() {
+      const pool = CURATED_TRACKS.filter(t => !state.blockedVideoIds.has(t.id));
+      const shuffled = [...pool].sort(() => Math.random() - 0.5).slice(0, 5);
+      els.linkActionContainer.classList.add("hidden");
+      setDropdownHeader("MiniMusic 추천 트랙", `${shuffled.length}곡`);
+      renderSearchResults(shuffled);
+      openDropdown();
+    }
+
+    async function handleInputPreview(rawValue) {
+      const query = (rawValue || "").trim();
+      els.clearSearchBtn.classList.toggle("hidden", query.length === 0);
+
+      const parsed = parseYouTubeInput(query);
+      if (parsed) {
+        els.linkDetectedBadge.classList.remove("hidden");
+        els.searchLeadingIcon.classList.remove("fa-magnifying-glass", "text-slate-400");
+        els.searchLeadingIcon.classList.add("fa-link", "text-teal-300");
+
+        openDropdown();
+        els.linkActionContainer.classList.remove("hidden");
+
+        const isPlaylistOnly = parsed.type === "playlist";
+        const displayTitle = isPlaylistOnly
+          ? `유튜브 재생목록 (${parsed.listId})`
+          : `YouTube 영상 (${parsed.videoId})`;
+
+        els.linkActionContainer.innerHTML = `
+          <button type="button" id="directLinkPlayBtn" class="w-full flex items-center gap-3 p-2.5 rounded-2xl bg-teal-400/15 hover:bg-teal-400/25 border border-teal-400/35 text-left transition">
+            <img src="${getThumb(parsed.videoId)}" onerror="this.src='https://placehold.co/120x120/0b0f19/00f5d4?text=LINK'" class="w-11 h-11 rounded-xl object-cover shrink-0 bg-slate-900" alt="" />
+            <div class="min-w-0 flex-1">
+              <div id="directLinkTitle" class="text-xs sm:text-sm font-semibold text-white truncate">${escapeHtml(displayTitle)}</div>
+              <div id="directLinkArtist" class="text-[11px] text-teal-200/80 truncate mt-0.5">클릭하여 바로 재생</div>
+            </div>
+            <span class="w-8 h-8 rounded-full bg-teal-400 text-slate-950 flex items-center justify-center shrink-0">
+              <i class="fa-solid fa-play text-xs ml-0.5"></i>
+            </span>
+          </button>
+        `;
+
+        const bindDirectPlay = (meta) => {
+          const btn = document.getElementById("directLinkPlayBtn");
+          if (!btn) return;
+          btn.onclick = () => {
+            if (isPlaylistOnly) {
+              playPlaylistById(parsed.listId);
+            } else {
+              const title = (meta && meta.title) || displayTitle;
+              const artist = (meta && meta.artist) || "YouTube";
+              const profile = inferAudioProfile(title);
+              selectAndPlayTrack({
+                id: parsed.videoId,
+                listId: parsed.listId || null,
+                title,
+                artist,
+                bpm: profile.bpm,
+                energy: profile.energy
+              });
+            }
+            closeDropdown();
+          };
+        };
+
+        bindDirectPlay(null);
+
+        if (parsed.videoId) {
+          const meta = await fetchYouTubeMetadata(parsed.videoId);
+          if (meta && els.searchInput.value.trim() === query) {
+            const titleEl = document.getElementById("directLinkTitle");
+            const artistEl = document.getElementById("directLinkArtist");
+            if (titleEl) titleEl.textContent = meta.title;
+            if (artistEl) artistEl.textContent = `${meta.artist} • 클릭하여 바로 재생`;
+            bindDirectPlay(meta);
+          }
+        }
+        return;
+      }
+
+      // Standard keyword filter
+      els.linkDetectedBadge.classList.add("hidden");
+      els.linkActionContainer.classList.add("hidden");
+      els.searchLeadingIcon.classList.remove("fa-link", "text-teal-300");
+      els.searchLeadingIcon.classList.add("fa-magnifying-glass", "text-slate-400");
+
+      if (!query) {
+        const available = CURATED_TRACKS.filter(t => !state.blockedVideoIds.has(t.id));
+        setDropdownHeader("추천 트랙", `${available.length}곡`);
+        renderSearchResults(available);
+        return;
+      }
+
+      const lower = query.toLowerCase();
+      const filtered = CURATED_TRACKS.filter(t =>
+        !state.blockedVideoIds.has(t.id) &&
+        (
+          t.title.toLowerCase().includes(lower) ||
+          t.artist.toLowerCase().includes(lower) ||
+          (t.keywords && t.keywords.toLowerCase().includes(lower))
+        )
+      );
+      setDropdownHeader(`"${query}" 로컬 매칭`, `${filtered.length}곡`);
+      renderSearchResults(filtered);
+    }
+
+    async function searchOnlineYouTube(query) {
+      const parsed = parseYouTubeInput(query);
+      if (parsed) {
+        if (parsed.type === "playlist") {
+          playPlaylistById(parsed.listId);
+        } else {
+          const meta = await fetchYouTubeMetadata(parsed.videoId);
+          const title = (meta && meta.title) || `YouTube 영상 (${parsed.videoId})`;
+          const artist = (meta && meta.artist) || "YouTube";
+          const profile = inferAudioProfile(title);
+          selectAndPlayTrack({
+            id: parsed.videoId,
+            listId: parsed.listId || null,
+            title,
+            artist,
+            bpm: profile.bpm,
+            energy: profile.energy
+          });
+        }
+        closeDropdown();
+        return;
+      }
+
+      const trimmed = query.trim();
+      if (!trimmed) {
+        recommendRandomTracks();
+        return;
+      }
+
+      els.searchSpinner.classList.remove("hidden");
+      openDropdown();
+
+      const instances = [
+        "https://inv.nadeko.net",
+        "https://invidious.nerdvpn.de",
+        "https://iv.datura.network"
+      ];
+
+      let remoteResults = [];
+      for (const base of instances) {
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 3500);
+          const res = await fetch(`${base}/api/v1/search?q=${encodeURIComponent(trimmed + " audio")}&type=video`, {
+            signal: controller.signal
+          });
+          clearTimeout(timer);
+          if (!res.ok) continue;
+          const data = await res.json();
+          if (Array.isArray(data) && data.length > 0) {
+            remoteResults = data
+              .filter(item => item.videoId && item.videoId.length === 11 && !state.blockedVideoIds.has(item.videoId))
+              .filter(item => !/official\s*(music\s*)?video|m\/v/i.test(item.title || ""))
+              .slice(0, 10)
+              .map(item => {
+                const profile = inferAudioProfile(item.title);
+                return {
+                  id: item.videoId,
+                  title: item.title,
+                  artist: item.author || "YouTube",
+                  bpm: profile.bpm,
+                  energy: profile.energy
+                };
+              });
+            if (remoteResults.length > 0) break;
+          }
+        } catch (e) {}
+      }
+
+      els.searchSpinner.classList.add("hidden");
+
+      const lower = trimmed.toLowerCase();
+      const localMatches = CURATED_TRACKS.filter(t =>
+        !state.blockedVideoIds.has(t.id) &&
+        (
+          t.title.toLowerCase().includes(lower) ||
+          t.artist.toLowerCase().includes(lower) ||
+          (t.keywords && t.keywords.toLowerCase().includes(lower))
+        )
+      );
+
+      const combined = [...remoteResults];
+      localMatches.forEach(lm => {
+        if (!combined.some(r => r.id === lm.id)) combined.push(lm);
+      });
+
+      if (combined.length === 0) {
+        const fallbackPool = CURATED_TRACKS.filter(t => !state.blockedVideoIds.has(t.id));
+        setDropdownHeader(`"${trimmed}" 추천 대체 트랙`, `${fallbackPool.length}곡`);
+        renderSearchResults(fallbackPool);
+      } else {
+        setDropdownHeader(`"${trimmed}" 검색 결과`, `${combined.length}곡`);
+        renderSearchResults(combined);
+      }
+    }
+
+    // --- 8. YouTube IFrame Player & Playback Logic ---
+    window.onYouTubeIframeAPIReady = function () {
+      state.ytPlayer = new YT.Player("ytPlayerFrame", {
+        height: "180",
+        width: "320",
+        playerVars: {
+          autoplay: 0,
+          controls: 0,
+          disablekb: 1,
+          fs: 0,
+          iv_load_policy: 3,
+          modestbranding: 1,
+          rel: 0,
+          playsinline: 1,
+          origin: window.location.origin
+        },
+        events: {
+          onReady: (event) => {
+            state.ytReady = true;
+            event.target.setVolume(state.volume);
+            if (state.pendingTrack) {
+              const pending = state.pendingTrack;
+              state.pendingTrack = null;
+              loadTrackIntoPlayer(pending);
+            }
+          },
+          onStateChange: (event) => {
+            if (event.data === YT.PlayerState.PLAYING) {
+              state.isPlaying = true;
+              state.consecutiveErrors = 0;
+              updatePlaybackUI();
+              resetIdleTimer();
+
+              // Sync actual video title if playing from playlist
+              try {
+                const vData = state.ytPlayer.getVideoData();
+                if (vData && vData.title && state.currentTrack && state.currentTrack.isPlaylist) {
+                  els.trackTitle.textContent = vData.title;
+                  els.trackArtist.textContent = vData.author || "YouTube Playlist";
+                  if (vData.video_id) {
+                    els.centerAlbumArt.src = getThumb(vData.video_id);
+                  }
+                }
+              } catch (e) {}
+            } else if (event.data === YT.PlayerState.PAUSED) {
+              state.isPlaying = false;
+              updatePlaybackUI();
+              wakeChrome();
+            } else if (event.data === YT.PlayerState.ENDED) {
+              state.isPlaying = false;
+              updatePlaybackUI();
+              playNextTrack();
+            }
+          },
+          onError: (event) => {
+            const failedTrack = state.currentTrack;
+            if (failedTrack && failedTrack.id) {
+              state.blockedVideoIds.add(failedTrack.id);
+            }
+            state.isPlaying = false;
+            updatePlaybackUI();
+            state.consecutiveErrors += 1;
+
+            const watchUrl = failedTrack && failedTrack.id
+              ? `https://www.youtube.com/watch?v=${failedTrack.id}`
+              : null;
+
+            if (state.consecutiveErrors <= 1) {
+              const safeFallback = CURATED_TRACKS.find(t => !state.blockedVideoIds.has(t.id));
+              if (safeFallback) {
+                showToast("외부 재생이 제한된 영상이라 추천 음원으로 전환합니다.", "YouTube에서 열기", watchUrl);
+                selectAndPlayTrack(safeFallback, CURATED_TRACKS);
+                return;
+              }
+            }
+
+            showToast("재생할 수 없는 영상입니다. 다른 곡을 선택해 주세요.", "YouTube에서 열기", watchUrl);
+          }
+        }
+      });
+    };
+
+    function loadTrackIntoPlayer(track) {
+      if (!state.ytReady || !state.ytPlayer) {
+        state.pendingTrack = track;
+        return;
+      }
+
+      if (track.isPlaylist && track.listId) {
+        state.ytPlayer.loadPlaylist({
+          list: track.listId,
+          listType: "playlist",
+          index: 0
+        });
+      } else if (track.listId) {
+        state.ytPlayer.loadVideoById({
+          videoId: track.id,
+          list: track.listId,
+          listType: "playlist"
+        });
+      } else {
+        state.ytPlayer.loadVideoById(track.id);
+      }
+    }
+
+    function selectAndPlayTrack(track, contextList = null) {
+      if (!track) return;
+      if (Array.isArray(contextList) && contextList.length > 0) {
+        state.playlist = [...contextList];
+      } else if (!state.playlist.some(t => t.id === track.id)) {
+        state.playlist.unshift(track);
+      }
+
+      state.currentTrack = track;
+      state.isPlaying = true;
+
+      // Update Center Stage UI
+      els.trackTitle.textContent = track.title;
+      els.trackArtist.textContent = track.artist;
+      els.centerAlbumArt.src = getThumb(track.id);
+      els.centerAlbumArt.classList.remove("hidden");
+      els.idleDiscPlaceholder.classList.add("hidden");
+
+      updatePlaybackUI();
+      updateIdleAndRecommendUI();
+      loadTrackIntoPlayer(track);
+    }
+
+    function playPlaylistById(listId) {
+      const playlistTrack = {
+        id: null,
+        listId,
+        isPlaylist: true,
+        title: `YouTube 재생목록 (${listId})`,
+        artist: "YouTube Playlist",
+        bpm: 105,
+        energy: 0.82
+      };
+      selectAndPlayTrack(playlistTrack);
+    }
+
+    function updatePlaybackUI() {
+      if (state.isPlaying) {
+        els.playPauseIcon.classList.remove("fa-play", "ml-0.5");
+        els.playPauseIcon.classList.add("fa-pause");
+        els.albumDisc.classList.remove("disc-paused");
+      } else {
+        els.playPauseIcon.classList.remove("fa-pause");
+        els.playPauseIcon.classList.add("fa-play", "ml-0.5");
+        els.albumDisc.classList.add("disc-paused");
+      }
+    }
+
+    function togglePlayPause() {
+      if (!state.currentTrack) {
+        recommendRandomTracks();
+        return;
+      }
+      if (!state.ytReady || !state.ytPlayer) return;
+
+      if (state.isPlaying) {
+        state.ytPlayer.pauseVideo();
+      } else {
+        state.ytPlayer.playVideo();
+      }
+    }
+
+    function playNextTrack() {
+      if (!state.currentTrack) return;
+      if (state.currentTrack.isPlaylist && state.ytReady && state.ytPlayer) {
+        state.ytPlayer.nextVideo();
+        return;
+      }
+      const usable = state.playlist.filter(t => !state.blockedVideoIds.has(t.id));
+      if (usable.length === 0) return;
+      const idx = usable.findIndex(t => t.id === state.currentTrack.id);
+      const next = usable[(idx + 1) % usable.length];
+      selectAndPlayTrack(next);
+    }
+
+    function playPrevTrack() {
+      if (!state.currentTrack) return;
+      if (state.currentTrack.isPlaylist && state.ytReady && state.ytPlayer) {
+        state.ytPlayer.previousVideo();
+        return;
+      }
+      const usable = state.playlist.filter(t => !state.blockedVideoIds.has(t.id));
+      if (usable.length === 0) return;
+      const idx = usable.findIndex(t => t.id === state.currentTrack.id);
+      const prev = usable[(idx - 1 + usable.length) % usable.length];
+      selectAndPlayTrack(prev);
+    }
+
+    // Progress Bar Polling
+    setInterval(() => {
+      if (!state.ytReady || !state.ytPlayer || !state.currentTrack || state.isSeeking) return;
+      try {
+        const cur = state.ytPlayer.getCurrentTime() || 0;
+        const dur = state.ytPlayer.getDuration() || 0;
+        els.currentTimeLabel.textContent = formatTime(cur);
+        els.durationLabel.textContent = formatTime(dur);
+        if (dur > 0) {
+          const pct = Math.min(100, Math.max(0, (cur / dur) * 100));
+          els.progressSlider.value = pct;
+          els.progressFill.style.width = `${pct}%`;
+        }
+      } catch (e) {}
+    }, 350);
+
+    // --- 9. Event Listeners ---
+    els.recommendTracksBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      recommendRandomTracks();
+    });
+
+    els.searchInput.addEventListener("focus", () => {
+      openDropdown();
+      handleInputPreview(els.searchInput.value);
+    });
+
+    els.searchInput.addEventListener("input", (e) => {
+      handleInputPreview(e.target.value);
+    });
+
+    els.searchForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      searchOnlineYouTube(els.searchInput.value);
+    });
+
+    els.clearSearchBtn.addEventListener("click", () => {
+      els.searchInput.value = "";
+      els.searchInput.focus();
+      handleInputPreview("");
+    });
+
+    document.addEventListener("click", (e) => {
+      if (
+        state.dropdownOpen &&
+        !els.searchContainer.contains(e.target) &&
+        !els.recommendActionWrap.contains(e.target)
+      ) {
+        closeDropdown();
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && state.dropdownOpen) {
+        closeDropdown();
+        els.searchInput.blur();
+      } else if (e.code === "Space" && document.activeElement !== els.searchInput) {
+        e.preventDefault();
+        togglePlayPause();
+      }
+    });
+
+    els.playPauseBtn.addEventListener("click", togglePlayPause);
+    els.nextBtn.addEventListener("click", playNextTrack);
+    els.prevBtn.addEventListener("click", playPrevTrack);
+
+    els.progressSlider.addEventListener("input", () => {
+      state.isSeeking = true;
+      const pct = parseFloat(els.progressSlider.value) || 0;
+      els.progressFill.style.width = `${pct}%`;
+    });
+
+    els.progressSlider.addEventListener("change", () => {
+      state.isSeeking = false;
+      if (!state.ytReady || !state.ytPlayer) return;
+      const dur = state.ytPlayer.getDuration() || 0;
+      const pct = parseFloat(els.progressSlider.value) || 0;
+      if (dur > 0) {
+        state.ytPlayer.seekTo((pct / 100) * dur, true);
+      }
+    });
+
+    els.volumeSlider.addEventListener("input", (e) => {
+      state.volume = parseInt(e.target.value, 10);
+      state.isMuted = state.volume === 0;
+      if (state.ytReady && state.ytPlayer) {
+        state.ytPlayer.unMute();
+        state.ytPlayer.setVolume(state.volume);
+      }
+      updateVolumeIcon();
+    });
+
+    els.muteBtn.addEventListener("click", () => {
+      if (!state.ytReady || !state.ytPlayer) return;
+      state.isMuted = !state.isMuted;
+      if (state.isMuted) {
+        state.ytPlayer.mute();
+      } else {
+        state.ytPlayer.unMute();
+        state.ytPlayer.setVolume(state.volume || 80);
+      }
+      updateVolumeIcon();
+    });
+
+    function updateVolumeIcon() {
+      els.volumeIcon.className = "fa-solid";
+      if (state.isMuted || state.volume === 0) {
+        els.volumeIcon.classList.add("fa-volume-xmark");
+      } else if (state.volume < 50) {
+        els.volumeIcon.classList.add("fa-volume-low");
+      } else {
+        els.volumeIcon.classList.add("fa-volume-high");
+      }
+    }
+
+    els.themeCycleBtn.addEventListener("click", () => {
+      state.themeIndex = (state.themeIndex + 1) % THEMES.length;
+      const theme = THEMES[state.themeIndex];
+      document.documentElement.style.setProperty("--primary", theme.primary);
+      document.documentElement.style.setProperty("--secondary", theme.secondary);
+      document.documentElement.style.setProperty("--accent", theme.accent);
+      showToast(`테마: ${theme.name}`);
+    });
+
+    // --- 10. Beat-Synchronized Canvas Visualizer ---
+    function resizeCanvas() {
+      const dpr = window.devicePixelRatio || 1;
+      els.canvas.width = window.innerWidth * dpr;
+      els.canvas.height = window.innerHeight * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener("resize", resizeCanvas);
+
+    function initParticles() {
+      state.particles = Array.from({ length: 56 }, () => ({
+        x: Math.random() * window.innerWidth,
+        y: Math.random() * window.innerHeight,
+        r: Math.random() * 2 + 0.8,
+        vx: (Math.random() - 0.5) * 0.45,
+        vy: (Math.random() - 0.5) * 0.45,
+        alpha: Math.random() * 0.5 + 0.15
+      }));
+    }
+
+    function renderVisualizer(timestamp) {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const cx = w / 2;
+      const cy = h / 2;
+      const theme = THEMES[state.themeIndex];
+      const tSec = timestamp * 0.001;
+
+      // Smooth energy interpolation (calm breathing when idle, beat-reactive when playing)
+      const bpm = (state.currentTrack && state.currentTrack.bpm) || 90;
+      const trackEnergy = (state.currentTrack && state.currentTrack.energy) || 0.75;
+      const beatPhase = (tSec * (bpm / 60)) % 1;
+      const beatKick = Math.pow(1 - beatPhase, 3.2);
+
+      const targetEnergy = state.isPlaying ? (0.35 + beatKick * 0.65) * trackEnergy : 0.08 + Math.sin(tSec * 1.4) * 0.03;
+      state.energy += (targetEnergy - state.energy) * 0.16;
+
+      // Sync center disc subtle pulse
+      const discScale = 1 + (state.isPlaying ? beatKick * 0.055 * trackEnergy : Math.sin(tSec * 1.4) * 0.01);
+      els.centerBeatHub.style.transform = `scale(${discScale.toFixed(4)})`;
+
+      // Clear background with subtle radial glow
+      ctx.fillStyle = "#07080c";
+      ctx.fillRect(0, 0, w, h);
+
+      const maxDim = Math.max(w, h);
+      const bgGrad = ctx.createRadialGradient(cx, cy, 20, cx, cy, maxDim * 0.65);
+      bgGrad.addColorStop(0, theme.glow);
+      bgGrad.addColorStop(1, "rgba(7, 8, 12, 0)");
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Ambient drifting particles
+      state.particles.forEach((p, idx) => {
+        const speedMult = state.isPlaying ? 1 + state.energy * 2.4 : 0.45;
+        p.x += p.vx * speedMult;
+        p.y += p.vy * speedMult;
+        if (p.x < 0) p.x = w;
+        if (p.x > w) p.x = 0;
+        if (p.y < 0) p.y = h;
+        if (p.y > h) p.y = 0;
+
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r * (1 + state.energy * 0.5), 0, Math.PI * 2);
+        ctx.fillStyle = idx % 2 === 0 ? theme.primary : theme.secondary;
+        ctx.globalAlpha = p.alpha * (0.4 + state.energy * 0.6);
+        ctx.fill();
+      });
+      ctx.globalAlpha = 1;
+
+      // 360-degree Radial Spectrum Ring around center disc
+      const baseRadius = Math.min(w, h) < 640 ? 92 : 112;
+      const barCount = 72;
+      for (let i = 0; i < barCount; i++) {
+        const angle = (i / barCount) * Math.PI * 2 - Math.PI / 2;
+        const wave =
+          Math.sin(i * 0.35 + tSec * 3.2) * 0.5 +
+          Math.cos(i * 0.7 - tSec * 2.1) * 0.5;
+        const magnitude = state.isPlaying
+          ? Math.max(4, (14 + Math.abs(wave) * 44) * state.energy)
+          : 4 + Math.abs(Math.sin(i * 0.25 + tSec * 1.2)) * 5;
+
+        const x1 = cx + Math.cos(angle) * baseRadius;
+        const y1 = cy + Math.sin(angle) * baseRadius;
+        const x2 = cx + Math.cos(angle) * (baseRadius + magnitude);
+        const y2 = cy + Math.sin(angle) * (baseRadius + magnitude);
+
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = "round";
+        ctx.strokeStyle = i % 3 === 0 ? theme.accent : i % 2 === 0 ? theme.primary : theme.secondary;
+        ctx.globalAlpha = state.isPlaying ? 0.78 : 0.28;
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+
+      requestAnimationFrame(renderVisualizer);
+    }
+
+    // --- 11. Bootstrap ---
+    window.addEventListener("load", () => {
+      resizeCanvas();
+      initParticles();
+      updateIdleAndRecommendUI();
+      requestAnimationFrame(renderVisualizer);
+    });
+  </script>
+</body>
+</html>
