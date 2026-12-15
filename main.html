@@ -356,7 +356,325 @@
      * - Direct YouTube link, playlist, and keyword search recognition
      * ============================================================================
      */
-// ... existing code ... -->
+
+    const els = {
+      canvas: document.getElementById("visualizerCanvas"),
+      toastContainer: document.getElementById("toastContainer"),
+      topChrome: document.getElementById("topChrome"),
+      bottomChrome: document.getElementById("bottomChrome"),
+      searchContainer: document.getElementById("searchContainer"),
+      searchForm: document.getElementById("searchForm"),
+      searchInput: document.getElementById("searchInput"),
+      searchLeadingIcon: document.getElementById("searchLeadingIcon"),
+      linkDetectedBadge: document.getElementById("linkDetectedBadge"),
+      clearSearchBtn: document.getElementById("clearSearchBtn"),
+      searchSpinner: document.getElementById("searchSpinner"),
+      searchDropdown: document.getElementById("searchDropdown"),
+      linkActionContainer: document.getElementById("linkActionContainer"),
+      dropdownHeaderLabel: document.getElementById("dropdownHeaderLabel"),
+      dropdownCountLabel: document.getElementById("dropdownCountLabel"),
+      searchResultList: document.getElementById("searchResultList"),
+      centerBeatHub: document.getElementById("centerBeatHub"),
+      albumDisc: document.getElementById("albumDisc"),
+      centerAlbumArt: document.getElementById("centerAlbumArt"),
+      idleDiscPlaceholder: document.getElementById("idleDiscPlaceholder"),
+      trackTitle: document.getElementById("trackTitle"),
+      trackArtist: document.getElementById("trackArtist"),
+      recommendActionWrap: document.getElementById("recommendActionWrap"),
+      recommendTracksBtn: document.getElementById("recommendTracksBtn"),
+      currentTimeLabel: document.getElementById("currentTimeLabel"),
+      durationLabel: document.getElementById("durationLabel"),
+      progressSlider: document.getElementById("progressSlider"),
+      progressFill: document.getElementById("progressFill"),
+      themeCycleBtn: document.getElementById("themeCycleBtn"),
+      prevBtn: document.getElementById("prevBtn"),
+      playPauseBtn: document.getElementById("playPauseBtn"),
+      playPauseIcon: document.getElementById("playPauseIcon"),
+      nextBtn: document.getElementById("nextBtn"),
+      volumeSlider: document.getElementById("volumeSlider"),
+      muteBtn: document.getElementById("muteBtn"),
+      volumeIcon: document.getElementById("volumeIcon")
+    };
+
+    const ctx = els.canvas.getContext("2d");
+
+    const THEMES = [
+      {
+        name: "Neon Cyber",
+        primary: "#00f5d4",
+        secondary: "#9b5de5",
+        accent: "#f15bb5",
+        glow: "rgba(0, 245, 212, 0.14)"
+      },
+      {
+        name: "Sunset Ember",
+        primary: "#ff6b6b",
+        secondary: "#ffa94d",
+        accent: "#ff922b",
+        glow: "rgba(255, 107, 107, 0.14)"
+      },
+      {
+        name: "Astral Blue",
+        primary: "#38bdf8",
+        secondary: "#6366f1",
+        accent: "#22d3ee",
+        glow: "rgba(56, 189, 248, 0.14)"
+      },
+      {
+        name: "Emerald Mist",
+        primary: "#34d399",
+        secondary: "#14b8a6",
+        accent: "#a3e635",
+        glow: "rgba(52, 211, 153, 0.14)"
+      }
+    ];
+
+    // Verified embed-friendly YouTube audio / lofi / synth / chill tracks
+    const CURATED_TRACKS = [
+      {
+        id: "jfKfPfyJRdk",
+        title: "lofi hip hop radio — beats to relax/study to",
+        artist: "Lofi Girl",
+        bpm: 84,
+        energy: 0.68,
+        keywords: "lofi 로파이 공부 휴식 chill beats"
+      },
+      {
+        id: "4xDzrJKXOOY",
+        title: "synthwave radio — beats to chill/game to",
+        artist: "Lofi Girl",
+        bpm: 112,
+        energy: 0.85,
+        keywords: "synthwave 신스웨이브 게임 사이버 레트로"
+      },
+      {
+        id: "5qap5aO4i9A",
+        title: "chill lofi beats — peaceful piano & rain",
+        artist: "Chillhop & Ambient",
+        bpm: 78,
+        energy: 0.6,
+        keywords: "piano 피아노 비 잔잔한 힐링 lofi"
+      },
+      {
+        id: "rUxyKA_-grg",
+        title: "alpha waves & deep focus ambient music",
+        artist: "Mindful Audio",
+        bpm: 72,
+        energy: 0.55,
+        keywords: "focus 집중 앰비언트 명상 작업"
+      },
+      {
+        id: "DWcJFNfaw9c",
+        title: "chillhop radio — jazzy & lofi beats",
+        artist: "Chillhop Music",
+        bpm: 88,
+        energy: 0.74,
+        keywords: "jazz 재즈 칠합 감성 카페"
+      },
+      {
+        id: "tfLQvO3x0_8",
+        title: "night drive city synth & retro groove",
+        artist: "Midnight Pulse",
+        bpm: 118,
+        energy: 0.88,
+        keywords: "city 시티팝 드라이브 밤 감성 groove"
+      },
+      {
+        id: "kgx4OGKscdo",
+        title: "deep electronic & melodic house mix",
+        artist: "Club Frequencies",
+        bpm: 124,
+        energy: 0.92,
+        keywords: "house 하우스 일렉트로닉 클럽 비트"
+      },
+      {
+        id: "lTRiuFIWV54",
+        title: "1 a.m study session — cozy lofi hip hop",
+        artist: "Lofi Girl",
+        bpm: 82,
+        energy: 0.65,
+        keywords: "study 밤샘 새벽 로파이 study"
+      }
+    ];
+
+    const state = {
+      ytPlayer: null,
+      ytReady: false,
+      pendingTrack: null,
+      currentTrack: null,
+      playlist: [...CURATED_TRACKS],
+      searchResults: [],
+      isPlaying: false,
+      isSeeking: false,
+      isMuted: false,
+      volume: 80,
+      themeIndex: 0,
+      dropdownOpen: false,
+      idleTimer: null,
+      energy: 0.08,
+      particles: [],
+      blockedVideoIds: new Set(),
+      consecutiveErrors: 0
+    };
+
+    function getThumb(videoId) {
+      if (!videoId) return "https://placehold.co/300x300/0b0f19/00f5d4?text=MiniMusic";
+      return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+    }
+
+    function formatTime(sec) {
+      if (!Number.isFinite(sec) || sec <= 0) return "0:00";
+      const total = Math.floor(sec);
+      const mins = Math.floor(total / 60);
+      const rem = total % 60;
+      return `${mins}:${rem < 10 ? "0" : ""}${rem}`;
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function showToast(message, actionLabel = null, actionUrl = null) {
+      const toast = document.createElement("div");
+      toast.className =
+        "toast-anim pointer-events-auto glass-pill px-4 py-2.5 rounded-full text-xs text-white/95 flex items-center gap-3 shadow-xl";
+
+      const msgSpan = document.createElement("span");
+      msgSpan.textContent = message;
+      toast.appendChild(msgSpan);
+
+      if (actionLabel && actionUrl) {
+        const link = document.createElement("a");
+        link.href = actionUrl;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.className = "text-teal-300 hover:text-teal-200 underline font-medium shrink-0";
+        link.textContent = actionLabel;
+        toast.appendChild(link);
+      }
+
+      els.toastContainer.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = "0";
+        toast.style.transition = "opacity 0.25s ease";
+        setTimeout(() => toast.remove(), 260);
+      }, 3600);
+    }
+
+    function inferAudioProfile(title = "") {
+      const lower = title.toLowerCase();
+      if (/edm|dubstep|club|house|techno|dance|workout|gym|phonk|hyper/i.test(lower)) {
+        return { bpm: 126, energy: 0.94 };
+      }
+      if (/synth|cyber|retro|rock|pop|drive|groove|업템포|댄스/i.test(lower)) {
+        return { bpm: 116, energy: 0.85 };
+      }
+      if (/jazz|chill|city|r&b|hip hop|hiphop|재즈|시티팝/i.test(lower)) {
+        return { bpm: 92, energy: 0.74 };
+      }
+      if (/sleep|ambient|rain|piano|meditation|calm|수면|명상|피아노/i.test(lower)) {
+        return { bpm: 72, energy: 0.56 };
+      }
+      return { bpm: 100, energy: 0.76 };
+    }
+
+    function parseYouTubeInput(rawInput) {
+      const input = (rawInput || "").trim();
+      if (!input) return null;
+
+      // Standalone 11-char video ID
+      if (/^[a-zA-Z0-9_-]{11}$/.test(input)) {
+        return { type: "video", videoId: input, listId: null };
+      }
+
+      try {
+        const normalizedUrl = /^https?:\/\//i.test(input) ? input : `https://${input}`;
+        const url = new URL(normalizedUrl);
+        const host = url.hostname.replace(/^www\./, "").toLowerCase();
+        const isYtHost =
+          host === "youtube.com" ||
+          host === "m.youtube.com" ||
+          host === "music.youtube.com" ||
+          host === "youtu.be" ||
+          host === "youtube-nocookie.com";
+
+        if (!isYtHost) return null;
+
+        const listId = url.searchParams.get("list");
+        let videoId = url.searchParams.get("v");
+
+        if (!videoId && host === "youtu.be") {
+          const seg = url.pathname.split("/").filter(Boolean)[0];
+          if (seg && /^[a-zA-Z0-9_-]{11}$/.test(seg)) videoId = seg;
+        }
+
+        if (!videoId) {
+          const match = url.pathname.match(/\/(?:shorts|live|embed|v)\/([a-zA-Z0-9_-]{11})/);
+          if (match) videoId = match[1];
+        }
+
+        if (videoId) {
+          return { type: "video", videoId, listId: listId || null };
+        }
+        if (listId) {
+          return { type: "playlist", videoId: null, listId };
+        }
+      } catch (e) {}
+
+      return null;
+    }
+
+    async function fetchYouTubeMetadata(videoId) {
+      if (!videoId) return null;
+      try {
+        const res = await fetch(
+          `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${videoId}`)}&format=json`
+        );
+        if (!res.ok) return null;
+        const data = await res.json();
+        return {
+          title: data.title || `YouTube 영상 (${videoId})`,
+          artist: data.author_name || "YouTube"
+        };
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function updateIdleAndRecommendUI() {
+      const hasSelectedTrack = Boolean(state.currentTrack);
+      els.bottomChrome.classList.toggle("hidden", !hasSelectedTrack);
+
+      const shouldShowRecommend = !hasSelectedTrack && !state.dropdownOpen;
+      els.recommendActionWrap.classList.toggle("hidden", !shouldShowRecommend);
+    }
+
+    function resetIdleTimer() {
+      if (state.idleTimer) {
+        clearTimeout(state.idleTimer);
+        state.idleTimer = null;
+      }
+      if (!state.isPlaying || state.dropdownOpen) {
+        document.body.classList.remove("ui-idle");
+        return;
+      }
+      state.idleTimer = setTimeout(() => {
+        if (state.isPlaying && !state.dropdownOpen) {
+          document.body.classList.add("ui-idle");
+        }
+      }, 3000);
+    }
+
+    function wakeChrome() {
+      document.body.classList.remove("ui-idle");
+      resetIdleTimer();
+    }
+
     ["mousemove", "mousedown", "touchstart", "keydown"].forEach(evt => {
       window.addEventListener(evt, wakeChrome, { passive: true });
     });
