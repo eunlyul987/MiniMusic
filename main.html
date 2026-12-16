@@ -362,11 +362,22 @@
   <script>
     /**
      * ============================================================================
-     * MiniMusic — Non-IFrame Resilient Audio & Beat-Sync Player
-     * - Plays via HTML5 <audio> streams + Piped/Invidious audio endpoints
-     * - Always falls back to Web Audio API synthesizer if external streams are blocked
+     * MiniMusic — Resilient YouTube + Stream Fallback Player for GitHub Pages
      * ============================================================================
      */
+
+    // Global error safety guards so GitHub Pages never stalls on runtime errors
+    window.addEventListener("error", (event) => {
+      try {
+        console.warn("MiniMusic runtime error caught:", event && event.message);
+      } catch (e) {}
+    });
+
+    window.addEventListener("unhandledrejection", (event) => {
+      try {
+        console.warn("MiniMusic unhandled rejection caught:", event && event.reason);
+      } catch (e) {}
+    });
 
     const els = {
       canvas: document.getElementById("visualizerCanvas"),
@@ -408,7 +419,9 @@
       volumeIcon: document.getElementById("volumeIcon")
     };
 
-    const ctx = els.canvas.getContext("2d");
+    const ctx = els.canvas && typeof els.canvas.getContext === "function"
+      ? els.canvas.getContext("2d")
+      : null;
 
     const THEMES = [
       {
@@ -760,11 +773,11 @@
           const dur = Number(state.ytPlayer.getDuration()) || state.virtualDuration;
           if (dur > 0) state.virtualDuration = dur;
           state.virtualElapsed = cur;
-          els.currentTimeLabel.textContent = formatTime(cur);
-          els.durationLabel.textContent = formatTime(dur);
+          if (els.currentTimeLabel) els.currentTimeLabel.textContent = formatTime(cur);
+          if (els.durationLabel) els.durationLabel.textContent = formatTime(dur);
           const pct = Math.min(100, Math.max(0, (cur / dur) * 100));
-          els.progressSlider.value = pct;
-          els.progressFill.style.width = `${pct}%`;
+          if (els.progressSlider) els.progressSlider.value = pct;
+          if (els.progressFill) els.progressFill.style.width = `${pct}%`;
           return;
         } catch (e) {}
       }
@@ -772,11 +785,11 @@
       if (state.streamActive && els.audioPlayer && Number.isFinite(els.audioPlayer.duration) && els.audioPlayer.duration > 0) {
         const cur = els.audioPlayer.currentTime || 0;
         const dur = els.audioPlayer.duration || state.virtualDuration;
-        els.currentTimeLabel.textContent = formatTime(cur);
-        els.durationLabel.textContent = formatTime(dur);
+        if (els.currentTimeLabel) els.currentTimeLabel.textContent = formatTime(cur);
+        if (els.durationLabel) els.durationLabel.textContent = formatTime(dur);
         const pct = Math.min(100, Math.max(0, (cur / dur) * 100));
-        els.progressSlider.value = pct;
-        els.progressFill.style.width = `${pct}%`;
+        if (els.progressSlider) els.progressSlider.value = pct;
+        if (els.progressFill) els.progressFill.style.width = `${pct}%`;
         return;
       }
 
@@ -787,11 +800,11 @@
           return;
         }
       }
-      els.currentTimeLabel.textContent = formatTime(state.virtualElapsed);
-      els.durationLabel.textContent = formatTime(state.virtualDuration);
+      if (els.currentTimeLabel) els.currentTimeLabel.textContent = formatTime(state.virtualElapsed);
+      if (els.durationLabel) els.durationLabel.textContent = formatTime(state.virtualDuration);
       const pct = Math.min(100, Math.max(0, (state.virtualElapsed / state.virtualDuration) * 100));
-      els.progressSlider.value = pct;
-      els.progressFill.style.width = `${pct}%`;
+      if (els.progressSlider) els.progressSlider.value = pct;
+      if (els.progressFill) els.progressFill.style.width = `${pct}%`;
     }, 350);
 
     function updatePlaybackUI() {
@@ -801,17 +814,19 @@
       }
 
       if (hasTrack) {
-        els.trackTitle.textContent = state.currentTrack.title || "제목 없음";
-        els.trackArtist.textContent = state.currentTrack.artist || "YouTube";
+        if (els.trackTitle) els.trackTitle.textContent = state.currentTrack.title || "제목 없음";
+        if (els.trackArtist) els.trackArtist.textContent = state.currentTrack.artist || "YouTube";
         const thumbUrl = `https://img.youtube.com/vi/${state.currentTrack.id}/hqdefault.jpg`;
-        els.centerAlbumArt.src = thumbUrl;
-        els.centerAlbumArt.classList.remove("hidden");
-        els.idleDiscPlaceholder.classList.add("hidden");
+        if (els.centerAlbumArt) {
+          els.centerAlbumArt.src = thumbUrl;
+          els.centerAlbumArt.classList.remove("hidden");
+        }
+        if (els.idleDiscPlaceholder) els.idleDiscPlaceholder.classList.add("hidden");
       } else {
-        els.trackTitle.textContent = "선택된 곡이 없습니다";
-        els.trackArtist.textContent = "곡 이름을 검색하거나 추천 트랙을 선택해 보세요";
-        els.centerAlbumArt.classList.add("hidden");
-        els.idleDiscPlaceholder.classList.remove("hidden");
+        if (els.trackTitle) els.trackTitle.textContent = "선택된 곡이 없습니다";
+        if (els.trackArtist) els.trackArtist.textContent = "곡 이름을 검색하거나 추천 트랙을 선택해 보세요";
+        if (els.centerAlbumArt) els.centerAlbumArt.classList.add("hidden");
+        if (els.idleDiscPlaceholder) els.idleDiscPlaceholder.classList.remove("hidden");
       }
 
       if (els.playPauseIcon) {
@@ -836,19 +851,20 @@
 
     function openDropdown() {
       state.dropdownOpen = true;
-      els.searchDropdown.classList.remove("hidden");
+      if (els.searchDropdown) els.searchDropdown.classList.remove("hidden");
       updateIdleAndRecommendUI();
     }
 
     function closeDropdown() {
       state.dropdownOpen = false;
-      els.searchDropdown.classList.add("hidden");
+      if (els.searchDropdown) els.searchDropdown.classList.add("hidden");
       updateIdleAndRecommendUI();
     }
 
     function renderTrackList(tracks, headerText) {
-      els.dropdownHeaderLabel.textContent = headerText || "검색 결과";
-      els.dropdownCountLabel.textContent = `${tracks.length}곡`;
+      if (!els.searchResultList) return;
+      if (els.dropdownHeaderLabel) els.dropdownHeaderLabel.textContent = headerText || "검색 결과";
+      if (els.dropdownCountLabel) els.dropdownCountLabel.textContent = `${tracks.length}곡`;
       els.searchResultList.innerHTML = "";
 
       if (!tracks.length) {
@@ -897,7 +913,7 @@
 
     function handleInputPreview(rawValue) {
       const val = (rawValue || "").trim();
-      els.clearSearchBtn.classList.toggle("hidden", val.length === 0);
+      if (els.clearSearchBtn) els.clearSearchBtn.classList.toggle("hidden", val.length === 0);
 
       if (!val) {
         renderTrackList(CURATED_TRACKS.slice(0, 6), "추천 트랙");
@@ -949,12 +965,18 @@
     }
 
     async function fetchSearchEndpoint(endpoint) {
-      const resp = await fetch(endpoint, { signal: AbortSignal.timeout(3500) });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const data = await resp.json();
-      const tracks = normalizeSearchItems(data);
-      if (!tracks.length) throw new Error("Empty tracks");
-      return tracks;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
+      try {
+        const resp = await fetch(endpoint, { signal: controller.signal });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        const tracks = normalizeSearchItems(data);
+        if (!tracks.length) throw new Error("Empty tracks");
+        return tracks;
+      } finally {
+        clearTimeout(timer);
+      }
     }
 
     async function searchOnlineYouTube(query, silent = false) {
@@ -966,7 +988,7 @@
       }
 
       openDropdown();
-      if (!silent) els.searchSpinner.classList.remove("hidden");
+      if (!silent && els.searchSpinner) els.searchSpinner.classList.remove("hidden");
 
       const ql = q.toLowerCase();
       const localMatches = CURATED_TRACKS.filter(
@@ -994,14 +1016,14 @@
           : ytTracks;
         state.searchResults = merged;
         renderTrackList(merged, `"${q}" 검색 결과`);
-        els.searchSpinner.classList.add("hidden");
+        if (els.searchSpinner) els.searchSpinner.classList.add("hidden");
         return;
       } catch (e) {}
 
       const fallbackPool = localMatches.length > 0 ? localMatches : buildQueryFallbackTracks(q);
       state.searchResults = fallbackPool;
       renderTrackList(fallbackPool, `"${q}" 검색 결과`);
-      els.searchSpinner.classList.add("hidden");
+      if (els.searchSpinner) els.searchSpinner.classList.add("hidden");
     }
 
     function recommendRandomTracks() {
@@ -1235,7 +1257,20 @@
         .replace(/'/g, "&#39;");
     }
 
+    async function fetchJsonWithTimeout(url, ms = 2500) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), ms);
+      try {
+        const resp = await fetch(url, { signal: controller.signal });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        return await resp.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     async function tryPlayAudioCandidates(track, urls, token = state.streamToken) {
+      if (!els.audioPlayer) return false;
       const proxyWrappers = [
         (u) => u,
         (u) => `https://corsproxy.io/?${encodeURIComponent(u)}`,
@@ -1293,13 +1328,11 @@
         if (!state.isPlaying || token !== state.streamToken || !state.currentTrack || state.currentTrack.id !== track.id) return;
         if (state.streamActive) return;
         try {
-          const resp = await fetch(`${base}/streams/${encodeURIComponent(track.id)}`, { signal: AbortSignal.timeout(2500) });
-          if (!resp.ok) continue;
-          const info = await resp.json();
+          const info = await fetchJsonWithTimeout(`${base}/streams/${encodeURIComponent(track.id)}`, 2500);
           if (info && Number.isFinite(info.duration) && info.duration > 0) {
             state.virtualDuration = info.duration;
           }
-          const audioStreams = Array.isArray(info.audioStreams) ? info.audioStreams : [];
+          const audioStreams = Array.isArray(info && info.audioStreams) ? info.audioStreams : [];
           const sorted = [...audioStreams].sort((a, b) => {
             const aM4a = String(a.mimeType || "").includes("mp4") ? 1 : 0;
             const bM4a = String(b.mimeType || "").includes("mp4") ? 1 : 0;
@@ -1329,13 +1362,11 @@
         if (!state.isPlaying || token !== state.streamToken || !state.currentTrack || state.currentTrack.id !== track.id) return;
         if (state.streamActive) return;
         try {
-          const resp = await fetch(`${invBase}/api/v1/videos/${encodeURIComponent(track.id)}`, { signal: AbortSignal.timeout(2500) });
-          if (!resp.ok) continue;
-          const info = await resp.json();
+          const info = await fetchJsonWithTimeout(`${invBase}/api/v1/videos/${encodeURIComponent(track.id)}`, 2500);
           if (info && Number.isFinite(info.lengthSeconds) && info.lengthSeconds > 0) {
             state.virtualDuration = info.lengthSeconds;
           }
-          const formats = Array.isArray(info.adaptiveFormats) ? info.adaptiveFormats : [];
+          const formats = Array.isArray(info && info.adaptiveFormats) ? info.adaptiveFormats : [];
           const audioFormats = formats
             .filter(f => f && f.url && String(f.type || "").includes("audio"))
             .sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
@@ -1357,28 +1388,34 @@
     }
 
     // Search Input, Form, Clear & Dropdown Interactions
-    els.searchInput.addEventListener("focus", () => {
-      openDropdown();
-      handleInputPreview(els.searchInput.value);
-    });
+    if (els.searchInput) {
+      els.searchInput.addEventListener("focus", () => {
+        openDropdown();
+        handleInputPreview(els.searchInput.value);
+      });
 
-    els.searchInput.addEventListener("input", () => {
-      openDropdown();
-      handleInputPreview(els.searchInput.value);
-    });
+      els.searchInput.addEventListener("input", () => {
+        openDropdown();
+        handleInputPreview(els.searchInput.value);
+      });
+    }
 
-    els.searchForm.addEventListener("submit", (e) => {
-      e.preventDefault();
-      searchOnlineYouTube(els.searchInput.value, false);
-    });
+    if (els.searchForm) {
+      els.searchForm.addEventListener("submit", (e) => {
+        e.preventDefault();
+        searchOnlineYouTube(els.searchInput ? els.searchInput.value : "", false);
+      });
+    }
 
-    els.clearSearchBtn.addEventListener("click", () => {
-      els.searchInput.value = "";
-      els.clearSearchBtn.classList.add("hidden");
-      openDropdown();
-      renderTrackList(CURATED_TRACKS.slice(0, 6), "추천 트랙");
-      els.searchInput.focus();
-    });
+    if (els.clearSearchBtn) {
+      els.clearSearchBtn.addEventListener("click", () => {
+        if (els.searchInput) els.searchInput.value = "";
+        els.clearSearchBtn.classList.add("hidden");
+        openDropdown();
+        renderTrackList(CURATED_TRACKS.slice(0, 6), "추천 트랙");
+        if (els.searchInput) els.searchInput.focus();
+      });
+    }
 
     if (els.recommendTracksBtn) {
       els.recommendTracksBtn.addEventListener("click", () => {
@@ -1422,7 +1459,7 @@
     }
 
     document.addEventListener("click", (e) => {
-      if (!els.searchContainer.contains(e.target) && state.dropdownOpen) {
+      if (els.searchContainer && !els.searchContainer.contains(e.target) && state.dropdownOpen) {
         closeDropdown();
       }
       resetIdleTimer();
@@ -1438,15 +1475,17 @@
       resetIdleTimer();
     });
 
-    els.muteBtn.addEventListener("click", () => {
-      state.isMuted = !state.isMuted;
-      syncPlayerVolume();
-      if (els.volumeIcon) {
-        els.volumeIcon.className = state.isMuted
-          ? "fa-solid fa-volume-xmark"
-          : "fa-solid fa-volume-high";
-      }
-    });
+    if (els.muteBtn) {
+      els.muteBtn.addEventListener("click", () => {
+        state.isMuted = !state.isMuted;
+        syncPlayerVolume();
+        if (els.volumeIcon) {
+          els.volumeIcon.className = state.isMuted
+            ? "fa-solid fa-volume-xmark"
+            : "fa-solid fa-volume-high";
+        }
+      });
+    }
 
     if (els.progressSlider) {
       els.progressSlider.addEventListener("input", () => {
@@ -1486,7 +1525,7 @@
     }
 
     function resizeCanvas() {
-      if (!els.canvas) return;
+      if (!els.canvas || !ctx) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = window.innerWidth;
       const h = window.innerHeight;
@@ -1506,6 +1545,11 @@
     }
 
     function renderVisualizer(nowMs) {
+      if (!ctx) {
+        requestAnimationFrame(renderVisualizer);
+        return;
+      }
+
       const w = window.innerWidth;
       const h = window.innerHeight;
       const cx = w / 2;
