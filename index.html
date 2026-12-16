@@ -180,15 +180,10 @@
 
   <!-- Live Build Indicator (Top-Left Subtle Tag) -->
   <div id="buildBadge" class="fixed top-3 left-3 z-40 px-2.5 py-1 rounded-full bg-black/50 border border-white/10 text-[10px] font-mono text-teal-300/90 pointer-events-none select-none">
-    MiniMusic · Live Build
+    MiniMusic · Stream Only
   </div>
 
-  <!-- YouTube Player Host (Hidden Audio Mount) -->
-  <div id="ytPlayerHost" class="sr-only fixed w-px h-px overflow-hidden pointer-events-none opacity-0" style="left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;" aria-hidden="true">
-    <div id="ytPlayerContainer"></div>
-  </div>
-
-  <!-- Direct HTML5 Audio Engine (Selected Track Audio Stream Only) -->
+  <!-- Direct HTML5 Audio Engine (Selected Track Audio Stream Only, No YouTube IFrame) -->
   <audio id="directAudioPlayer" preload="auto" class="hidden"></audio>
 
   <!-- Minimal Toast Container -->
@@ -395,7 +390,7 @@
   <script>
     /**
      * ============================================================================
-     * MiniMusic — Full GitHub Pages Compatible YouTube + Stream Fallback Player
+     * MiniMusic — Error-Fixed Stream-Only Player (No YouTube IFrame Ads)
      * ============================================================================
      */
 
@@ -573,19 +568,15 @@
       virtualElapsed: 0,
       virtualDuration: 210,
       streamActive: false,
-      streamToken: 0,
-      ytPlayer: null,
-      ytReady: false,
-      ytPlaying: false,
-      pendingYtVideoId: null,
-      ytFallbackTimer: null
+      streamToken: 0
     };
 
-    function clearYtFallbackTimer() {
-      if (state.ytFallbackTimer) {
-        clearTimeout(state.ytFallbackTimer);
-        state.ytFallbackTimer = null;
-      }
+    function parseYouTubeInput(input) {
+      const s = String(input || "").trim();
+      if (!s) return null;
+      if (/^[A-Za-z0-9_-]{11}$/.test(s)) return s;
+      const m = s.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+      return m ? m[1] : null;
     }
 
     function syncPlayerVolume() {
@@ -598,17 +589,6 @@
           els.audioPlayer.volume = normVol;
         } catch (e) {}
       }
-
-      if (state.ytPlayer && state.ytReady) {
-        try {
-          if (state.isMuted || rawVol === 0) {
-            state.ytPlayer.mute();
-          } else {
-            state.ytPlayer.unMute();
-            state.ytPlayer.setVolume(Math.round(rawVol));
-          }
-        } catch (e) {}
-      }
     }
 
     function forcePlayYouTubeTrack(track) {
@@ -616,29 +596,251 @@
       state.streamToken += 1;
       const token = state.streamToken;
 
-      // Keep YouTube IFrame completely hidden and stopped so ads from YT iframe never play
-      const hostEl = document.getElementById("ytPlayerHost");
-      if (hostEl) {
-        hostEl.classList.add("hidden");
-        hostEl.innerHTML = '<div id="ytPlayerContainer"></div>';
-      }
-      if (state.ytPlayer) {
-        try {
-          if (typeof state.ytPlayer.stopVideo === "function") state.ytPlayer.stopVideo();
-          if (typeof state.ytPlayer.destroy === "function") state.ytPlayer.destroy();
-        } catch (e) {}
-        state.ytPlayer = null;
-        state.ytReady = false;
-        state.ytPlaying = false;
-      }
-
-      // Play only via resolved direct audio stream (no YT iframe ad fallback)
       resolveExternalAudioStream(track, token).then((playedDirect) => {
         if (playedDirect || !state.isPlaying || token !== state.streamToken || state.streamActive) return;
         state.isPlaying = false;
         updatePlaybackUI();
         wakeChrome();
         showToast("스트림을 불러올 수 없어 재생이 중단되었습니다");
+      });
+    }
+
+    function togglePlayPause() {
+      if (!state.currentTrack) {
+        recommendRandomTracks();
+        return;
+      }
+
+      if (state.isPlaying) {
+        state.isPlaying = false;
+        state.streamToken += 1;
+        if (els.audioPlayer) {
+          try { els.audioPlayer.pause(); } catch (e) {}
+        }
+        wakeChrome();
+        updatePlaybackUI();
+        return;
+      }
+
+      state.isPlaying = true;
+      syncPlayerVolume();
+      resetIdleTimer();
+
+      if (els.audioPlayer && els.audioPlayer.src) {
+        els.audioPlayer.play().then(() => {
+          state.streamActive = true;
+          updatePlaybackUI();
+        }).catch(() => {
+          forcePlayYouTubeTrack(state.currentTrack);
+        });
+      } else {
+        forcePlayYouTubeTrack(state.currentTrack);
+      }
+
+      updatePlaybackUI();
+    }
+
+    function playNextTrack() {
+      if (!state.currentTrack) {
+        recommendRandomTracks();
+        return;
+      }
+      const list = (state.playlist && state.playlist.length > 0 ? state.playlist : CURATED_TRACKS)
+        .filter((t) => !state.blockedVideoIds.has(t.id) || t.id === state.currentTrack.id);
+      const pool = list.length > 0 ? list : CURATED_TRACKS;
+      const idx = pool.findIndex((t) => t.id === state.currentTrack.id);
+      const nextIdx = idx === -1 ? 0 : (idx + 1) % pool.length;
+      selectAndPlayTrack(pool[nextIdx], pool);
+    }
+
+    function playPrevTrack() {
+      if (!state.currentTrack) {
+        recommendRandomTracks();
+        return;
+      }
+      const list = (state.playlist && state.playlist.length > 0 ? state.playlist : CURATED_TRACKS)
+        .filter((t) => !state.blockedVideoIds.has(t.id) || t.id === state.currentTrack.id);
+      const pool = list.length > 0 ? list : CURATED_TRACKS;
+      const idx = pool.findIndex((t) => t.id === state.currentTrack.id);
+      const prevIdx = idx === -1 ? 0 : (idx - 1 + pool.length) % pool.length;
+      selectAndPlayTrack(pool[prevIdx], pool);
+    }
+
+    function handleTrackEnded() {
+      if (!state.currentTrack) return;
+      if (state.repeatMode === "one") {
+        state.virtualElapsed = 0;
+        if (els.audioPlayer && els.audioPlayer.src) {
+          try {
+            els.audioPlayer.currentTime = 0;
+            els.audioPlayer.play().then(() => {
+              state.streamActive = true;
+            }).catch(() => {});
+            state.isPlaying = true;
+            updatePlaybackUI();
+            return;
+          } catch (e) {}
+        }
+        state.isPlaying = true;
+        updatePlaybackUI();
+        return;
+      }
+
+      const list = state.playlist.length > 0 ? state.playlist : CURATED_TRACKS;
+      const idx = list.findIndex((t) => t.id === state.currentTrack.id);
+      if (state.repeatMode === "off" && idx !== -1 && idx === list.length - 1) {
+        state.isPlaying = false;
+        if (els.audioPlayer) {
+          try { els.audioPlayer.pause(); } catch (e) {}
+        }
+        updatePlaybackUI();
+        wakeChrome();
+        return;
+      }
+      playNextTrack();
+    }
+
+    function cycleRepeatMode() {
+      const order = ["off", "all", "one"];
+      const next = order[(order.indexOf(state.repeatMode) + 1) % order.length];
+      state.repeatMode = next;
+      updateRepeatUI();
+
+      if (next === "off") showToast("반복 재생 끔");
+      else if (next === "all") showToast("전체 반복 재생");
+      else showToast("한 곡 반복 재생");
+    }
+
+    function updateRepeatUI() {
+      if (!els.repeatBtn || !els.repeatOneBadge) return;
+      if (state.repeatMode === "off") {
+        els.repeatBtn.classList.remove("text-teal-300", "bg-white/10");
+        els.repeatBtn.classList.add("text-slate-400");
+        els.repeatOneBadge.classList.add("hidden");
+      } else if (state.repeatMode === "all") {
+        els.repeatBtn.classList.remove("text-slate-400");
+        els.repeatBtn.classList.add("text-teal-300", "bg-white/10");
+        els.repeatOneBadge.classList.add("hidden");
+      } else {
+        els.repeatBtn.classList.remove("text-slate-400");
+        els.repeatBtn.classList.add("text-teal-300", "bg-white/10");
+        els.repeatOneBadge.classList.remove("hidden");
+      }
+    }
+
+    setInterval(() => {
+      if (!state.currentTrack || state.isSeeking) return;
+
+      if (state.streamActive && els.audioPlayer && Number.isFinite(els.audioPlayer.duration) && els.audioPlayer.duration > 0) {
+        const cur = els.audioPlayer.currentTime || 0;
+        const dur = els.audioPlayer.duration || state.virtualDuration;
+        if (els.currentTimeLabel) els.currentTimeLabel.textContent = formatTime(cur);
+        if (els.durationLabel) els.durationLabel.textContent = formatTime(dur);
+        const pct = Math.min(100, Math.max(0, (cur / dur) * 100));
+        if (els.progressSlider) els.progressSlider.value = pct;
+        if (els.progressFill) els.progressFill.style.width = `${pct}%`;
+        return;
+      }
+
+      if (state.isPlaying) {
+        state.virtualElapsed = Math.min(state.virtualDuration, state.virtualElapsed + 0.35);
+        if (state.virtualElapsed >= state.virtualDuration) {
+          handleTrackEnded();
+          return;
+        }
+      }
+      if (els.currentTimeLabel) els.currentTimeLabel.textContent = formatTime(state.virtualElapsed);
+      if (els.durationLabel) els.durationLabel.textContent = formatTime(state.virtualDuration);
+      const pct = Math.min(100, Math.max(0, (state.virtualElapsed / state.virtualDuration) * 100));
+      if (els.progressSlider) els.progressSlider.value = pct;
+      if (els.progressFill) els.progressFill.style.width = `${pct}%`;
+    }, 350);
+
+    function updatePlaybackUI() {
+      const hasTrack = Boolean(state.currentTrack);
+      if (els.bottomChrome) {
+        els.bottomChrome.classList.toggle("hidden", !hasTrack);
+      }
+
+      if (hasTrack) {
+        if (els.trackTitle) els.trackTitle.textContent = state.currentTrack.title || "제목 없음";
+        if (els.trackArtist) els.trackArtist.textContent = state.currentTrack.artist || "YouTube";
+        const thumbUrl = `https://img.youtube.com/vi/${state.currentTrack.id}/hqdefault.jpg`;
+        if (els.centerAlbumArt) {
+          els.centerAlbumArt.src = thumbUrl;
+          els.centerAlbumArt.classList.remove("hidden");
+        }
+        if (els.idleDiscPlaceholder) els.idleDiscPlaceholder.classList.add("hidden");
+      } else {
+        if (els.trackTitle) els.trackTitle.textContent = "선택된 곡이 없습니다";
+        if (els.trackArtist) els.trackArtist.textContent = "곡 이름을 검색하거나 추천 트랙을 선택해 보세요";
+        if (els.centerAlbumArt) els.centerAlbumArt.classList.add("hidden");
+        if (els.idleDiscPlaceholder) els.idleDiscPlaceholder.classList.remove("hidden");
+      }
+
+      if (els.playPauseIcon) {
+        els.playPauseIcon.className = state.isPlaying
+          ? "fa-solid fa-pause text-sm"
+          : "fa-solid fa-play ml-0.5 text-sm";
+      }
+
+      if (els.albumDisc) {
+        els.albumDisc.classList.toggle("disc-paused", !state.isPlaying);
+      }
+
+      updateIdleAndRecommendUI();
+    }
+
+    function updateIdleAndRecommendUI() {
+      const noTrackSelected = !state.currentTrack;
+      if (els.recommendActionWrap) {
+        els.recommendActionWrap.classList.toggle("hidden", !noTrackSelected || state.dropdownOpen);
+      }
+    }
+
+    function openDropdown() {
+      state.dropdownOpen = true;
+      if (els.searchDropdown) els.searchDropdown.classList.remove("hidden");
+      updateIdleAndRecommendUI();
+    }
+
+    function closeDropdown() {
+      state.dropdownOpen = false;
+      if (els.searchDropdown) els.searchDropdown.classList.add("hidden");
+      updateIdleAndRecommendUI();
+    }
+
+    function renderTrackList(tracks, headerText) {
+      if (!els.searchResultList) return;
+      if (els.dropdownHeaderLabel) els.dropdownHeaderLabel.textContent = headerText || "검색 결과";
+      if (els.dropdownCountLabel) els.dropdownCountLabel.textContent = `${tracks.length}곡`;
+      els.searchResultList.innerHTML = "";
+
+      if (!tracks.length) {
+        els.searchResultList.innerHTML =
+          `<div class="px-4 py-6 text-center text-xs text-slate-400">일치하는 트랙이 없습니다. 다른 키워드를 입력해 보세요.</div>`;
+        return;
+      }
+
+      tracks.forEach((track) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className =
+          "w-full flex items-center gap-3 px-3 py-2 rounded-2xl hover:bg-white/10 transition text-left group";
+        const thumb = `https://img.youtube.com/vi/${track.id}/default.jpg`;
+        btn.innerHTML = `
+          <img src="${thumb}" onerror="this.src='https://placehold.co/80x60/0b0f19/00f5d4?text=MM'" alt="" class="w-11 h-8 rounded-lg object-cover shrink-0 bg-slate-900" />
+          <div class="min-w-0 flex-1">
+            <div class="text-xs sm:text-sm font-medium text-white truncate group-hover:text-teal-300 transition">${escapeHtml(track.title)}</div>
+            <div class="text-[11px] text-slate-400 truncate">${escapeHtml(track.artist || "YouTube")}</div>
+          </div>
+          <i class="fa-solid fa-play text-[11px] text-slate-500 group-hover:text-teal-300 transition shrink-0"></i>
+        `;
+        btn.addEventListener("click", () => {
+          closeDropdown();
+          selectAndPlayTrack(track, tracks);
+        });
+        els.searchResultList.appendChild(btn);
       });
     }
 
@@ -656,7 +858,6 @@
         }];
       }
       if (!clean) return CURATED_TRACKS.slice(0, 6);
-      // Do not fabricate mismatched tracks with another song's video ID
       const q = clean.toLowerCase();
       return CURATED_TRACKS.filter(
         (t) =>
@@ -666,15 +867,14 @@
       );
     }
 
-    function initYouTubeIFrameAPI() {
-      // Disabled to prevent YouTube IFrame ads and unintended video playback
-      return;
-    }
+    function handleInputPreview(rawValue) {
+      const val = (rawValue || "").trim();
+      if (els.clearSearchBtn) els.clearSearchBtn.classList.toggle("hidden", val.length === 0);
 
-    function createYTPlayer() {
-      // Disabled to prevent YouTube IFrame ads and unintended video playback
-      return;
-    }
+      if (!val) {
+        renderTrackList(CURATED_TRACKS.slice(0, 6), "추천 트랙");
+        return;
+      }
 
       const directId = parseYouTubeInput(val);
       if (directId) {
@@ -826,13 +1026,11 @@
 
     function selectAndPlayTrack(track, listContext) {
       if (!track) return;
-      clearYtFallbackTimer();
       state.currentTrack = track;
       if (Array.isArray(listContext) && listContext.length > 0) {
         state.playlist = listContext;
       }
       state.isPlaying = true;
-      state.ytPlaying = false;
       state.streamActive = false;
       state.virtualElapsed = 0;
       state.virtualDuration = track.duration && track.duration > 0 ? track.duration : 210;
@@ -843,7 +1041,6 @@
 
     function loadTrackIntoPlayer(track) {
       if (!track || !track.id) return;
-      clearYtFallbackTimer();
       if (els.audioPlayer) {
         try {
           els.audioPlayer.pause();
@@ -853,149 +1050,6 @@
       state.streamActive = false;
       syncPlayerVolume();
       forcePlayYouTubeTrack(track);
-    }
-
-    function initYouTubeIFrameAPI(pendingVideoId) {
-      if (pendingVideoId) {
-        state.pendingYtVideoId = pendingVideoId;
-      }
-      if (!state.pendingYtVideoId) return;
-
-      if (window.YT && window.YT.Player) {
-        createYTPlayer(state.pendingYtVideoId);
-        return;
-      }
-
-      const prevCallback = window.onYouTubeIframeAPIReady;
-      window.onYouTubeIframeAPIReady = function () {
-        if (typeof prevCallback === "function") prevCallback();
-        createYTPlayer(state.pendingYtVideoId);
-      };
-
-      if (!document.querySelector('script[src*="youtube.com/iframe_api"]')) {
-        const tag = document.createElement("script");
-        tag.src = "https://www.youtube.com/iframe_api";
-        document.head.appendChild(tag);
-      }
-    }
-
-    function createYTPlayer(targetVideoId) {
-      if (!window.YT || !window.YT.Player) return;
-      const vid =
-        targetVideoId ||
-        (state.currentTrack && /^[A-Za-z0-9_-]{11}$/.test(state.currentTrack.id) ? state.currentTrack.id : "");
-      if (!vid || state.blockedVideoIds.has(vid)) {
-        if (state.currentTrack && state.isPlaying) {
-          resolveExternalAudioStream(state.currentTrack, state.streamToken);
-        }
-        return;
-      }
-
-      if (state.ytPlayer && typeof state.ytPlayer.destroy === "function") {
-        try { state.ytPlayer.destroy(); } catch (e) {}
-        state.ytPlayer = null;
-        state.ytReady = false;
-        state.ytPlaying = false;
-      }
-
-      try {
-        const hostEl = document.getElementById("ytPlayerHost");
-        if (hostEl) {
-          hostEl.classList.add("sr-only", "opacity-0", "pointer-events-none");
-          hostEl.style.cssText = "position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none;";
-          hostEl.innerHTML = '<div id="ytPlayerContainer"></div>';
-        }
-
-        const playerVars = {
-          autoplay: 1,
-          controls: 1,
-          rel: 0,
-          playsinline: 1,
-          enablejsapi: 1,
-          iv_load_policy: 3
-        };
-        if (window.location && window.location.origin && window.location.origin.startsWith("http")) {
-          const isSubpath = window.location.pathname && window.location.pathname !== "/" && window.location.pathname !== "/index.html";
-          if (!isSubpath) {
-            playerVars.origin = window.location.origin;
-          }
-        }
-
-        state.ytPlayer = new window.YT.Player("ytPlayerContainer", {
-          width: "176",
-          height: "96",
-          videoId: vid,
-          playerVars,
-          events: {
-            onReady: () => {
-              state.ytReady = true;
-              syncPlayerVolume();
-              const activeTrack = state.currentTrack;
-              if (state.isPlaying && activeTrack && /^[A-Za-z0-9_-]{11}$/.test(activeTrack.id) && !state.blockedVideoIds.has(activeTrack.id)) {
-                try {
-                  state.ytPlayer.loadVideoById({ videoId: activeTrack.id, startSeconds: 0 });
-                  syncPlayerVolume();
-                  state.ytPlayer.playVideo();
-                } catch (e) {}
-              }
-            },
-            onStateChange: (ev) => {
-              const YTState = (window.YT && window.YT.PlayerState) || {};
-              if (ev.data === YTState.PLAYING) {
-                state.ytPlaying = true;
-                clearYtFallbackTimer();
-                if (els.audioPlayer && state.streamActive) {
-                  try { els.audioPlayer.pause(); } catch (e) {}
-                  state.streamActive = false;
-                }
-                try {
-                  const dur = Number(state.ytPlayer.getDuration());
-                  if (dur > 0) state.virtualDuration = dur;
-                } catch (e) {}
-                state.isPlaying = true;
-                updatePlaybackUI();
-              } else if (ev.data === YTState.PAUSED) {
-                state.ytPlaying = false;
-              } else if (ev.data === YTState.ENDED) {
-                state.ytPlaying = false;
-                handleTrackEnded();
-              } else if (ev.data === -1 || ev.data === YTState.CUED) {
-                if (state.isPlaying && !state.streamActive && state.currentTrack && state.currentTrack.id === vid) {
-                  try {
-                    syncPlayerVolume();
-                    if (typeof state.ytPlayer.playVideo === "function") {
-                      state.ytPlayer.playVideo();
-                    }
-                  } catch (e) {}
-                }
-              }
-            },
-            onError: (ev) => {
-              const errCode = ev && ev.data;
-              const currentVid = (state.currentTrack && state.currentTrack.id) || vid;
-              state.ytPlaying = false;
-              clearYtFallbackTimer();
-              if ((errCode === 100 || errCode === 101 || errCode === 150 || errCode === 153) && currentVid) {
-                state.blockedVideoIds.add(currentVid);
-              }
-              const host = document.getElementById("ytPlayerHost");
-              if (host) host.classList.add("hidden");
-              if (state.ytPlayer && typeof state.ytPlayer.stopVideo === "function") {
-                try { state.ytPlayer.stopVideo(); } catch (e) {}
-              }
-              if (state.isPlaying && state.currentTrack && !state.streamActive) {
-                resolveExternalAudioStream(state.currentTrack, state.streamToken);
-              }
-            }
-          }
-        });
-      } catch (e) {
-        state.ytPlayer = null;
-        state.ytReady = false;
-        if (state.isPlaying && state.currentTrack && !state.streamActive) {
-          resolveExternalAudioStream(state.currentTrack, state.streamToken);
-        }
-      }
     }
 
     function wakeChrome() {
@@ -1087,7 +1141,6 @@
             await els.audioPlayer.play();
             if (token !== state.streamToken || !state.isPlaying) return false;
             state.streamActive = true;
-            clearYtFallbackTimer();
             updatePlaybackUI();
             return true;
           } catch (playErr) {
@@ -1099,11 +1152,11 @@
     }
 
     async function resolveExternalAudioStream(track, token = state.streamToken) {
-      if (!track || !state.isPlaying || !track.id || token !== state.streamToken) return;
-      if (state.streamActive) return;
+      if (!track || !state.isPlaying || !track.id || token !== state.streamToken) return false;
+      if (state.streamActive) return true;
 
       if (!/^[A-Za-z0-9_-]{11}$/.test(track.id)) {
-        return;
+        return false;
       }
 
       const candidateUrls = [];
@@ -1117,8 +1170,8 @@
       ];
 
       for (const base of pipedInstances) {
-        if (!state.isPlaying || token !== state.streamToken || !state.currentTrack || state.currentTrack.id !== track.id) return;
-        if (state.streamActive) return;
+        if (!state.isPlaying || token !== state.streamToken || !state.currentTrack || state.currentTrack.id !== track.id) return false;
+        if (state.streamActive) return true;
         try {
           const info = await fetchJsonWithTimeout(`${base}/streams/${encodeURIComponent(track.id)}`, 2500);
           if (info && Number.isFinite(info.duration) && info.duration > 0) {
@@ -1138,7 +1191,7 @@
           }
           if (candidateUrls.length > 0) {
             const played = await tryPlayAudioCandidates(track, candidateUrls, token);
-            if (played) return;
+            if (played) return true;
           }
         } catch (e) {}
       }
@@ -1151,8 +1204,8 @@
       ];
 
       for (const invBase of invidiousInstances) {
-        if (!state.isPlaying || token !== state.streamToken || !state.currentTrack || state.currentTrack.id !== track.id) return;
-        if (state.streamActive) return;
+        if (!state.isPlaying || token !== state.streamToken || !state.currentTrack || state.currentTrack.id !== track.id) return false;
+        if (state.streamActive) return true;
         try {
           const info = await fetchJsonWithTimeout(`${invBase}/api/v1/videos/${encodeURIComponent(track.id)}`, 2500);
           if (info && Number.isFinite(info.lengthSeconds) && info.lengthSeconds > 0) {
@@ -1169,19 +1222,18 @@
 
           if (invUrls.length > 0) {
             const played = await tryPlayAudioCandidates(track, invUrls, token);
-            if (played) return;
+            if (played) return true;
           }
         } catch (e) {}
       }
 
-      if (state.isPlaying && token === state.streamToken && !state.ytPlaying && !state.streamActive) {
+      if (state.isPlaying && token === state.streamToken && !state.streamActive) {
         state.isPlaying = false;
         updatePlaybackUI();
         wakeChrome();
         showToast("현재 환경에서 해당 트랙의 오디오 스트림을 찾을 수 없습니다");
       }
       return false;
-    }
     }
 
     if (els.searchInput) {
@@ -1293,9 +1345,7 @@
         const pct = Number(els.progressSlider.value) || 0;
         const targetSec = (pct / 100) * state.virtualDuration;
         state.virtualElapsed = targetSec;
-        if (state.ytPlaying && state.ytPlayer && typeof state.ytPlayer.seekTo === "function") {
-          try { state.ytPlayer.seekTo(targetSec, true); } catch (e) {}
-        } else if (state.streamActive && els.audioPlayer && Number.isFinite(els.audioPlayer.duration) && els.audioPlayer.duration > 0) {
+        if (state.streamActive && els.audioPlayer && Number.isFinite(els.audioPlayer.duration) && els.audioPlayer.duration > 0) {
           try {
             els.audioPlayer.currentTime = (pct / 100) * els.audioPlayer.duration;
           } catch (e) {}
@@ -1437,7 +1487,6 @@
       if (state.isPlaying && state.currentTrack && !state.streamActive && els.audioPlayer && els.audioPlayer.src) {
         els.audioPlayer.play().then(() => {
           state.streamActive = true;
-          clearYtFallbackTimer();
           updatePlaybackUI();
         }).catch(() => {});
       }
