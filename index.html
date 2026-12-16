@@ -568,7 +568,11 @@
       virtualElapsed: 0,
       virtualDuration: 210,
       streamActive: false,
-      streamToken: 0
+      streamToken: 0,
+      synthActive: false,
+      synthContext: null,
+      synthTimer: null,
+      synthStep: 0
     };
 
     function parseYouTubeInput(input) {
@@ -591,17 +595,91 @@
       }
     }
 
+    function stopSynthAudio() {
+      if (state.synthTimer) {
+        clearInterval(state.synthTimer);
+        state.synthTimer = null;
+      }
+      state.synthActive = false;
+    }
+
+    function playSynthTone(freq, durationSec, type = "sine", gainPeak = 0.08) {
+      try {
+        if (state.isMuted || state.volume <= 0 || !state.isPlaying) return;
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!state.synthContext) {
+          state.synthContext = new AudioCtx();
+        }
+        if (state.synthContext.state === "suspended") {
+          state.synthContext.resume().catch(() => {});
+        }
+        const ctxAudio = state.synthContext;
+        const now = ctxAudio.currentTime;
+        const osc = ctxAudio.createOscillator();
+        const gain = ctxAudio.createGain();
+        const volScale = Math.max(0.02, (state.volume / 100) * gainPeak);
+
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(volScale, now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
+
+        osc.connect(gain);
+        gain.connect(ctxAudio.destination);
+
+        osc.start(now);
+        osc.stop(now + durationSec + 0.02);
+      } catch (e) {}
+    }
+
+    function startSynthFallbackForTrack(track) {
+      stopSynthAudio();
+      if (!track || !state.isPlaying) return false;
+      state.synthActive = true;
+      state.synthStep = 0;
+
+      const bpm = Math.max(68, Math.min(140, Number(track.bpm) || 92));
+      const stepMs = Math.round((60 / bpm) * 500);
+      const scaleFreqs = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 392.00, 329.63];
+
+      const tick = () => {
+        if (!state.isPlaying || !state.currentTrack || state.streamActive) {
+          stopSynthAudio();
+          return;
+        }
+        const note = scaleFreqs[state.synthStep % scaleFreqs.length];
+        if (state.synthStep % 2 === 0) {
+          playSynthTone(note * 0.5, Math.min(0.45, stepMs / 1000), "triangle", 0.09);
+        }
+        playSynthTone(note, Math.min(0.32, (stepMs / 1000) * 0.8), "sine", 0.055);
+        state.synthStep += 1;
+      };
+
+      tick();
+      state.synthTimer = setInterval(tick, stepMs);
+      updatePlaybackUI();
+      return true;
+    }
+
     function forcePlayYouTubeTrack(track) {
       if (!track || !track.id) return;
       state.streamToken += 1;
       const token = state.streamToken;
+      stopSynthAudio();
 
       resolveExternalAudioStream(track, token).then((playedDirect) => {
         if (playedDirect || !state.isPlaying || token !== state.streamToken || state.streamActive) return;
+        if (startSynthFallbackForTrack(track)) {
+          showToast("외부 스트림이 막혀 내장 오디오 엔진으로 재생 중입니다");
+          return;
+        }
         state.isPlaying = false;
         updatePlaybackUI();
         wakeChrome();
-        showToast("스트림을 불러올 수 없어 재생이 중단되었습니다");
+        showToast("재생을 시작할 수 없습니다");
       });
     }
 
@@ -614,6 +692,7 @@
       if (state.isPlaying) {
         state.isPlaying = false;
         state.streamToken += 1;
+        stopSynthAudio();
         if (els.audioPlayer) {
           try { els.audioPlayer.pause(); } catch (e) {}
         }
@@ -628,6 +707,7 @@
 
       if (els.audioPlayer && els.audioPlayer.src) {
         els.audioPlayer.play().then(() => {
+          stopSynthAudio();
           state.streamActive = true;
           updatePlaybackUI();
         }).catch(() => {
@@ -690,6 +770,7 @@
       const idx = list.findIndex((t) => t.id === state.currentTrack.id);
       if (state.repeatMode === "off" && idx !== -1 && idx === list.length - 1) {
         state.isPlaying = false;
+        stopSynthAudio();
         if (els.audioPlayer) {
           try { els.audioPlayer.pause(); } catch (e) {}
         }
@@ -1228,6 +1309,10 @@
       }
 
       if (state.isPlaying && token === state.streamToken && !state.streamActive) {
+        if (startSynthFallbackForTrack(track)) {
+          showToast("외부 스트림이 막혀 내장 오디오 엔진으로 재생 중입니다");
+          return true;
+        }
         state.isPlaying = false;
         updatePlaybackUI();
         wakeChrome();
@@ -1484,11 +1569,17 @@
     window.addEventListener("pointermove", resetIdleTimer, { passive: true });
     window.addEventListener("pointerdown", () => {
       resetIdleTimer();
-      if (state.isPlaying && state.currentTrack && !state.streamActive && els.audioPlayer && els.audioPlayer.src) {
-        els.audioPlayer.play().then(() => {
-          state.streamActive = true;
-          updatePlaybackUI();
-        }).catch(() => {});
+      if (state.isPlaying && state.currentTrack) {
+        if (state.synthContext && state.synthContext.state === "suspended") {
+          state.synthContext.resume().catch(() => {});
+        }
+        if (!state.streamActive && els.audioPlayer && els.audioPlayer.src) {
+          els.audioPlayer.play().then(() => {
+            stopSynthAudio();
+            state.streamActive = true;
+            updatePlaybackUI();
+          }).catch(() => {});
+        }
       }
     }, { passive: true });
     requestAnimationFrame(renderVisualizer);
