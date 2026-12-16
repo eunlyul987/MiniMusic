@@ -616,7 +616,16 @@
       state.streamToken += 1;
       const token = state.streamToken;
 
-      // Try ad-free direct audio stream first so YouTube ad-bearing iframe is avoided whenever possible
+      // Ensure YouTube IFrame stays hidden and stopped while trying ad-free direct audio stream first
+      const hostEl = document.getElementById("ytPlayerHost");
+      if (hostEl) {
+        hostEl.classList.add("hidden");
+      }
+      if (state.ytPlayer && typeof state.ytPlayer.stopVideo === "function") {
+        try { state.ytPlayer.stopVideo(); } catch (e) {}
+      }
+
+      // Prioritize direct external audio stream so YouTube ad-bearing iframe is avoided
       resolveExternalAudioStream(track, token).then((playedDirect) => {
         if (playedDirect || !state.isPlaying || token !== state.streamToken || state.streamActive) return;
 
@@ -641,7 +650,6 @@
         if (
           state.isPlaying &&
           token === state.streamToken &&
-          !state.ytPlaying &&
           !state.streamActive &&
           state.currentTrack &&
           state.currentTrack.id === track.id
