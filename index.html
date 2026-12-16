@@ -1213,15 +1213,20 @@
 
     function loadTrackIntoPlayer(track) {
       if (!track || !track.id) return;
-      if (els.audioPlayer) {
-        try {
-          els.audioPlayer.pause();
-          els.audioPlayer.removeAttribute("src");
-        } catch (e) {}
-      }
-      state.streamActive = false;
+      state.streamToken += 1;
+      const token = state.streamToken;
+      stopSynthAudio();
       syncPlayerVolume();
-      forcePlayYouTubeTrack(track);
+
+      // Immediate guaranteed stream attachment so playback never stalls on external API/proxy delays
+      attachGuaranteedAudioStream(track, token).then((attached) => {
+        if (!attached && state.isPlaying && token === state.streamToken) {
+          startSynthFallbackForTrack(track);
+        }
+      });
+
+      // Attempt external audio stream in parallel and upgrade smoothly if reachable
+      resolveExternalAudioStream(track, token).catch(() => {});
     }
 
     function wakeChrome() {
@@ -1325,7 +1330,6 @@
 
     async function resolveExternalAudioStream(track, token = state.streamToken) {
       if (!track || !state.isPlaying || !track.id || token !== state.streamToken) return false;
-      if (state.streamActive) return true;
 
       if (!/^[A-Za-z0-9_-]{11}$/.test(track.id)) {
         return false;
@@ -1343,7 +1347,6 @@
 
       for (const base of pipedInstances) {
         if (!state.isPlaying || token !== state.streamToken || !state.currentTrack || state.currentTrack.id !== track.id) return false;
-        if (state.streamActive) return true;
         try {
           const info = await fetchJsonWithTimeout(`${base}/streams/${encodeURIComponent(track.id)}`, 2500);
           if (info && Number.isFinite(info.duration) && info.duration > 0) {
@@ -1377,7 +1380,6 @@
 
       for (const invBase of invidiousInstances) {
         if (!state.isPlaying || token !== state.streamToken || !state.currentTrack || state.currentTrack.id !== track.id) return false;
-        if (state.streamActive) return true;
         try {
           const info = await fetchJsonWithTimeout(`${invBase}/api/v1/videos/${encodeURIComponent(track.id)}`, 2500);
           if (info && Number.isFinite(info.lengthSeconds) && info.lengthSeconds > 0) {
@@ -1399,21 +1401,16 @@
         } catch (e) {}
       }
 
-      if (state.isPlaying && token === state.streamToken && !state.streamActive) {
-        const attached = await attachGuaranteedAudioStream(track, token);
-        if (attached) {
-          return true;
+      if (state.isPlaying && token === state.streamToken) {
+        if (!state.streamActive) {
+          const attached = await attachGuaranteedAudioStream(track, token);
+          if (attached) return true;
         }
-        if (startSynthFallbackForTrack(track)) {
-          showToast("외부 스트림이 막혀 내장 오디오 엔진으로 재생 중입니다");
-          return true;
+        if (!state.synthActive) {
+          startSynthFallbackForTrack(track);
         }
-        state.isPlaying = false;
-        updatePlaybackUI();
-        wakeChrome();
-        showToast("현재 환경에서 해당 트랙의 오디오 스트림을 찾을 수 없습니다");
       }
-      return false;
+      return Boolean(state.streamActive || state.synthActive);
     }
 
     if (els.searchInput) {
