@@ -184,7 +184,7 @@
   </div>
 
   <!-- YouTube Player Host (Hidden Audio Mount) -->
-  <div id="ytPlayerHost" class="sr-only fixed w-px h-px overflow-hidden pointer-events-none opacity-0" aria-hidden="true">
+  <div id="ytPlayerHost" class="sr-only fixed w-px h-px overflow-hidden pointer-events-none opacity-0" style="left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;" aria-hidden="true">
     <div id="ytPlayerContainer"></div>
   </div>
 
@@ -616,7 +616,7 @@
       state.streamToken += 1;
       const token = state.streamToken;
 
-      // Prioritize ad-free direct audio stream resolution first to avoid YouTube ad/iframe clutter
+      // Try ad-free direct audio stream first so YouTube ad-bearing iframe is avoided whenever possible
       resolveExternalAudioStream(track, token).then((playedDirect) => {
         if (playedDirect || !state.isPlaying || token !== state.streamToken || state.streamActive) return;
 
@@ -635,28 +635,6 @@
           }
         }
       });
-
-      clearYtFallbackTimer();
-      state.ytFallbackTimer = setTimeout(() => {
-        if (
-          state.isPlaying &&
-          token === state.streamToken &&
-          !state.ytPlaying &&
-          !state.streamActive &&
-          state.currentTrack &&
-          state.currentTrack.id === track.id
-        ) {
-          resolveExternalAudioStream(track, token);
-        }
-      }, 2500);
-    }
-            syncPlayerVolume();
-            if (typeof state.ytPlayer.playVideo === "function") {
-              state.ytPlayer.playVideo();
-            }
-          } catch (e) {}
-        }
-      }
 
       clearYtFallbackTimer();
       state.ytFallbackTimer = setTimeout(() => {
@@ -697,22 +675,6 @@
       state.isPlaying = true;
       syncPlayerVolume();
       resetIdleTimer();
-
-      if (
-        state.ytPlayer &&
-        state.ytReady &&
-        !state.streamActive &&
-        !state.blockedVideoIds.has(state.currentTrack.id)
-      ) {
-        try {
-          syncPlayerVolume();
-          if (typeof state.ytPlayer.playVideo === "function") {
-            state.ytPlayer.playVideo();
-          }
-          updatePlaybackUI();
-          return;
-        } catch (e) {}
-      }
 
       if (els.audioPlayer && els.audioPlayer.src) {
         els.audioPlayer.play().then(() => {
@@ -1218,6 +1180,7 @@
         const hostEl = document.getElementById("ytPlayerHost");
         if (hostEl) {
           hostEl.classList.add("sr-only", "opacity-0", "pointer-events-none");
+          hostEl.style.cssText = "position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none;";
           hostEl.innerHTML = '<div id="ytPlayerContainer"></div>';
         }
 
