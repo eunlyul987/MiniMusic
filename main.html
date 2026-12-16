@@ -42,49 +42,49 @@
       border-radius: 9999px;
     }
     ::-webkit-scrollbar-thumb:hover {
-      background: rgba(255, 255, 255, 0.28);
+<selection-tag><!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MiniMusic — Minimal YouTube Visualizer</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Pretendard -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" />
+  <!-- Font Awesome -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+
+  <style>
+    :root {
+      --primary: #00f5d4;
+      --secondary: #9b5de5;
+      --accent: #f15bb5;
+      --bg-dark: #07080c;
     }
 
-    /* Ultra-Clean Glassmorphism */
-    .glass-pill {
-      background: rgba(16, 19, 29, 0.62);
-      backdrop-filter: blur(24px);
-      -webkit-backdrop-filter: blur(24px);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+    body {
+      font-family: 'Pretendard', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg-dark);
+      color: #f8fafc;
+      overflow: hidden;
+      user-select: none;
+      margin: 0;
+      padding: 0;
     }
 
-    .glass-dropdown {
-      background: rgba(13, 16, 25, 0.88);
-      backdrop-filter: blur(28px);
-      -webkit-backdrop-filter: blur(28px);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
-    }
-
-    /* Auto-Hide UI Transition */
-    .chrome-ui {
-      transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1), transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    body.ui-idle .chrome-top {
-      opacity: 0;
-      transform: translateY(-14px);
-      pointer-events: none;
-    }
-    body.ui-idle .chrome-bottom {
-      opacity: 0;
-      transform: translateY(14px);
-      pointer-events: none;
-    }
-    body.ui-idle {
-      cursor: none;
-    }
-
-    /* Slim Range Slider */
-    input[type="range"].slim-slider {
-      -webkit-appearance: none;
-      appearance: none;
-      background: transparent;
+    /* Fallback button & layout helpers if Tailwind CDN is slow or blocked on GitHub Pages */
+    .mm-fallback-btn {
+      background: rgba(16, 19, 29, 0.85);
+      color: #5eead4;
+      border: 1px solid rgba(45, 212, 191, 0.35);
+      border-radius: 9999px;
+      padding: 10px 20px;
+      font-size: 13px;
+      font-weight: 500;
       cursor: pointer;
     }
     input[type="range"].slim-slider::-webkit-slider-runnable-track {
@@ -149,14 +149,6 @@
 
   <!-- Minimal Toast Container -->
   <div id="toastContainer" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 pointer-events-none flex flex-col items-center gap-2"></div>
-
-  <!-- Build Stamp Pill (Confirms Updated index.html Is Loaded) -->
-  <div class="fixed left-3 top-3 z-20 pointer-events-none">
-    <span class="glass-pill inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-mono text-teal-300/90 border border-teal-400/20">
-      <span class="w-1.5 h-1.5 rounded-full bg-teal-400 animate-pulse"></span>
-      MiniMusic · v2.6 · 15:41
-    </span>
-  </div>
 
   <!-- TOP LAYER: Single Floating Pill Search Bar & Contextual Dropdown -->
   <header id="topChrome" class="chrome-ui chrome-top fixed top-0 left-0 right-0 z-30 flex flex-col items-center px-4 pt-5 sm:pt-7">
@@ -242,7 +234,7 @@
         <button
           id="recommendTracksBtn"
           type="button"
-          class="glass-pill hover:bg-white/15 active:scale-95 text-xs sm:text-sm font-medium text-teal-300 border border-teal-400/30 px-5 py-2.5 rounded-full flex items-center gap-2 shadow-lg transition-all"
+          class="mm-fallback-btn glass-pill hover:bg-white/15 active:scale-95 text-xs sm:text-sm font-medium text-teal-300 border border-teal-400/30 px-5 py-2.5 rounded-full flex items-center gap-2 shadow-lg transition-all"
         >
           <i class="fa-solid fa-sparkles"></i>
           <span>곡 추천</span>
@@ -1117,8 +1109,12 @@
           enablejsapi: 1,
           iv_load_policy: 3
         };
+        // On GitHub Pages (https://user.github.io/Repo/), passing origin with custom subpath can block some embeds; only set origin if on root or localhost
         if (window.location && window.location.origin && window.location.origin.startsWith("http")) {
-          playerVars.origin = window.location.origin;
+          const isSubpath = window.location.pathname && window.location.pathname !== "/" && window.location.pathname !== "/index.html";
+          if (!isSubpath) {
+            playerVars.origin = window.location.origin;
+          }
         }
 
         state.ytPlayer = new window.YT.Player("ytPlayerContainer", {
