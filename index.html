@@ -134,6 +134,43 @@
     .toast-anim {
       animation: toastIn 0.25s ease-out forwards;
     }
+
+    /* Core Layout & Utility Fallbacks when CDN is slow/blocked */
+    .fixed { position: fixed; }
+    .relative { position: relative; }
+    .block { display: block; }
+    .flex { display: flex; }
+    .hidden { display: none !important; }
+    .w-screen { width: 100vw; }
+    .h-screen { height: 100vh; }
+    .w-full { width: 100%; }
+    .h-full { height: 100%; }
+    .inset-0 { top: 0; right: 0; bottom: 0; left: 0; }
+    .top-0 { top: 0; }
+    .left-0 { left: 0; }
+    .right-0 { right: 0; }
+    .bottom-0 { bottom: 0; }
+    .left-1\/2 { left: 50%; }
+    .top-1\/2 { top: 50%; }
+    .-translate-x-1\/2 { transform: translateX(-50%); }
+    .-translate-y-1\/2 { transform: translateY(-50%); }
+    .flex-col { flex-direction: column; }
+    .items-center { align-items: center; }
+    .justify-center { justify-content: center; }
+    .justify-between { justify-content: space-between; }
+    .text-center { text-align: center; }
+    .rounded-full { border-radius: 9999px; }
+    .rounded-3xl { border-radius: 1.5rem; }
+    .rounded-2xl { border-radius: 1rem; }
+    .overflow-hidden { overflow: hidden; }
+    .pointer-events-none { pointer-events: none; }
+    .pointer-events-auto { pointer-events: auto; }
+    .z-0 { z-index: 0; }
+    .z-10 { z-index: 10; }
+    .z-20 { z-index: 20; }
+    .z-30 { z-index: 30; }
+    .z-40 { z-index: 40; }
+    .z-50 { z-index: 50; }
   </style>
 </head>
 <body class="w-screen h-screen relative overflow-hidden selection:bg-teal-400 selection:text-slate-950">
@@ -146,8 +183,8 @@
     MiniMusic · Live Build
   </div>
 
-  <!-- YouTube Player Host (Compact Corner Mount for Actual YouTube Audio/Video Playback) -->
-  <div id="ytPlayerHost" class="hidden fixed bottom-24 left-4 z-20 w-44 h-24 rounded-xl overflow-hidden border border-white/15 bg-black/80 shadow-2xl">
+  <!-- YouTube Player Host (Hidden Audio Mount) -->
+  <div id="ytPlayerHost" class="sr-only fixed w-px h-px overflow-hidden pointer-events-none opacity-0" aria-hidden="true">
     <div id="ytPlayerContainer"></div>
   </div>
 
@@ -579,15 +616,40 @@
       state.streamToken += 1;
       const token = state.streamToken;
 
-      if (/^[A-Za-z0-9_-]{11}$/.test(track.id) && !state.blockedVideoIds.has(track.id)) {
-        initYouTubeIFrameAPI(track.id);
-        if (state.ytPlayer && state.ytReady) {
-          try {
-            const hostEl = document.getElementById("ytPlayerHost");
-            if (hostEl) hostEl.classList.remove("hidden");
-            if (typeof state.ytPlayer.loadVideoById === "function") {
-              state.ytPlayer.loadVideoById({ videoId: track.id, startSeconds: 0 });
-            }
+      // Prioritize ad-free direct audio stream resolution first to avoid YouTube ad/iframe clutter
+      resolveExternalAudioStream(track, token).then((playedDirect) => {
+        if (playedDirect || !state.isPlaying || token !== state.streamToken || state.streamActive) return;
+
+        if (/^[A-Za-z0-9_-]{11}$/.test(track.id) && !state.blockedVideoIds.has(track.id)) {
+          initYouTubeIFrameAPI(track.id);
+          if (state.ytPlayer && state.ytReady) {
+            try {
+              if (typeof state.ytPlayer.loadVideoById === "function") {
+                state.ytPlayer.loadVideoById({ videoId: track.id, startSeconds: 0 });
+              }
+              syncPlayerVolume();
+              if (typeof state.ytPlayer.playVideo === "function") {
+                state.ytPlayer.playVideo();
+              }
+            } catch (e) {}
+          }
+        }
+      });
+
+      clearYtFallbackTimer();
+      state.ytFallbackTimer = setTimeout(() => {
+        if (
+          state.isPlaying &&
+          token === state.streamToken &&
+          !state.ytPlaying &&
+          !state.streamActive &&
+          state.currentTrack &&
+          state.currentTrack.id === track.id
+        ) {
+          resolveExternalAudioStream(track, token);
+        }
+      }, 2500);
+    }
             syncPlayerVolume();
             if (typeof state.ytPlayer.playVideo === "function") {
               state.ytPlayer.playVideo();
@@ -643,8 +705,6 @@
         !state.blockedVideoIds.has(state.currentTrack.id)
       ) {
         try {
-          const hostEl = document.getElementById("ytPlayerHost");
-          if (hostEl) hostEl.classList.remove("hidden");
           syncPlayerVolume();
           if (typeof state.ytPlayer.playVideo === "function") {
             state.ytPlayer.playVideo();
@@ -1157,7 +1217,7 @@
       try {
         const hostEl = document.getElementById("ytPlayerHost");
         if (hostEl) {
-          hostEl.classList.remove("hidden");
+          hostEl.classList.add("sr-only", "opacity-0", "pointer-events-none");
           hostEl.innerHTML = '<div id="ytPlayerContainer"></div>';
         }
 
