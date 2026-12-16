@@ -28,6 +28,8 @@
       color: #f8fafc;
       overflow: hidden;
       user-select: none;
+      margin: 0;
+      padding: 0;
     }
 
     /* Minimal Scrollbar for Search Dropdown */
@@ -42,49 +44,49 @@
       border-radius: 9999px;
     }
     ::-webkit-scrollbar-thumb:hover {
-<selection-tag><!DOCTYPE html>
-<html lang="ko">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MiniMusic — Minimal YouTube Visualizer</title>
-  <!-- Tailwind CSS -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Google Fonts: Inter & Pretendard -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" />
-  <!-- Font Awesome -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
-
-  <style>
-    :root {
-      --primary: #00f5d4;
-      --secondary: #9b5de5;
-      --accent: #f15bb5;
-      --bg-dark: #07080c;
+      background: rgba(255, 255, 255, 0.28);
     }
 
-    body {
-      font-family: 'Pretendard', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-      background-color: var(--bg-dark);
-      color: #f8fafc;
-      overflow: hidden;
-      user-select: none;
-      margin: 0;
-      padding: 0;
+    /* Ultra-Clean Glassmorphism */
+    .glass-pill {
+      background: rgba(16, 19, 29, 0.62);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
     }
 
-    /* Fallback button & layout helpers if Tailwind CDN is slow or blocked on GitHub Pages */
-    .mm-fallback-btn {
-      background: rgba(16, 19, 29, 0.85);
-      color: #5eead4;
-      border: 1px solid rgba(45, 212, 191, 0.35);
-      border-radius: 9999px;
-      padding: 10px 20px;
-      font-size: 13px;
-      font-weight: 500;
+    .glass-dropdown {
+      background: rgba(13, 16, 25, 0.88);
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+
+    /* Auto-Hide UI Transition */
+    .chrome-ui {
+      transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1), transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body.ui-idle .chrome-top {
+      opacity: 0;
+      transform: translateY(-14px);
+      pointer-events: none;
+    }
+    body.ui-idle .chrome-bottom {
+      opacity: 0;
+      transform: translateY(14px);
+      pointer-events: none;
+    }
+    body.ui-idle {
+      cursor: none;
+    }
+
+    /* Slim Range Slider */
+    input[type="range"].slim-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
       cursor: pointer;
     }
     input[type="range"].slim-slider::-webkit-slider-runnable-track {
@@ -159,7 +161,7 @@
         <input
           id="searchInput"
           type="text"
-          placeholder="곡 제목 또는 아티스트 검색..."
+          placeholder="곡 제목, 아티스트 또는 유튜브 링크 검색..."
           class="w-full bg-transparent text-xs sm:text-sm text-white placeholder-slate-400 outline-none"
           autocomplete="off"
         />
@@ -226,7 +228,7 @@
         선택된 곡이 없습니다
       </h1>
       <p id="trackArtist" class="w-full text-xs sm:text-sm text-slate-400 mt-1.5 truncate font-normal">
-        곡 이름을 검색하거나 아래 [곡 추천] 버튼을 눌러 시작하세요
+        곡 이름을 검색하거나 추천 트랙을 선택해 보세요
       </p>
 
       <!-- Recommend Button (Shown ONLY when no track is selected) -->
@@ -234,7 +236,7 @@
         <button
           id="recommendTracksBtn"
           type="button"
-          class="mm-fallback-btn glass-pill hover:bg-white/15 active:scale-95 text-xs sm:text-sm font-medium text-teal-300 border border-teal-400/30 px-5 py-2.5 rounded-full flex items-center gap-2 shadow-lg transition-all"
+          class="glass-pill hover:bg-white/15 active:scale-95 text-xs sm:text-sm font-medium text-teal-300 border border-teal-400/30 px-5 py-2.5 rounded-full flex items-center gap-2 shadow-lg transition-all"
         >
           <i class="fa-solid fa-sparkles"></i>
           <span>곡 추천</span>
@@ -351,7 +353,7 @@
   <script>
     /**
      * ============================================================================
-     * MiniMusic — Resilient YouTube + Stream Fallback Player for GitHub Pages
+     * MiniMusic — Full GitHub Pages Compatible YouTube + Stream Fallback Player
      * ============================================================================
      */
 
@@ -846,6 +848,15 @@
       updateIdleAndRecommendUI();
     }
 
+    function parseYouTubeInput(input) {
+      const trimmed = String(input || "").trim();
+      const match = trimmed.match(
+        /(?:youtube\.com\/(?:watch\?v=|embed\/|v\/|shorts\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})|^([A-Za-z0-9_-]{11})$/
+      );
+      if (!match) return null;
+      return match[1] || match[2] || null;
+    }
+
     function renderTrackList(tracks, headerText) {
       if (!els.searchResultList) return;
       if (els.dropdownHeaderLabel) els.dropdownHeaderLabel.textContent = headerText || "검색 결과";
@@ -882,6 +893,17 @@
 
     function buildQueryFallbackTracks(query) {
       const clean = (query || "").trim();
+      const directId = parseYouTubeInput(clean);
+      if (directId) {
+        return [{
+          id: directId,
+          title: `YouTube Track (${directId})`,
+          artist: "Direct YouTube Link",
+          duration: 210,
+          bpm: 96,
+          energy: 0.75
+        }];
+      }
       if (!clean) return CURATED_TRACKS.slice(0, 6);
       const basePool = CURATED_TRACKS.filter((t) => !state.blockedVideoIds.has(t.id));
       const pool = basePool.length > 0 ? basePool : CURATED_TRACKS;
@@ -902,6 +924,19 @@
 
       if (!val) {
         renderTrackList(CURATED_TRACKS.slice(0, 6), "추천 트랙");
+        return;
+      }
+
+      const directId = parseYouTubeInput(val);
+      if (directId) {
+        renderTrackList([{
+          id: directId,
+          title: `YouTube Track (${directId})`,
+          artist: "직접 입력 링크 · Enter로 재생",
+          duration: 210,
+          bpm: 96,
+          energy: 0.75
+        }], "유튜브 링크");
         return;
       }
 
@@ -969,6 +1004,26 @@
       if (!q) {
         openDropdown();
         renderTrackList(CURATED_TRACKS.slice(0, 6), "추천 유튜브 트랙");
+        return;
+      }
+
+      const directId = parseYouTubeInput(q);
+      if (directId) {
+        const track = {
+          id: directId,
+          title: `YouTube Track (${directId})`,
+          artist: "Direct YouTube Link",
+          duration: 210,
+          bpm: 96,
+          energy: 0.75
+        };
+        if (!silent) {
+          closeDropdown();
+          selectAndPlayTrack(track, [track, ...CURATED_TRACKS]);
+        } else {
+          openDropdown();
+          renderTrackList([track], "유튜브 링크");
+        }
         return;
       }
 
@@ -1109,7 +1164,6 @@
           enablejsapi: 1,
           iv_load_policy: 3
         };
-        // On GitHub Pages (https://user.github.io/Repo/), passing origin with custom subpath can block some embeds; only set origin if on root or localhost
         if (window.location && window.location.origin && window.location.origin.startsWith("http")) {
           const isSubpath = window.location.pathname && window.location.pathname !== "/" && window.location.pathname !== "/index.html";
           if (!isSubpath) {
